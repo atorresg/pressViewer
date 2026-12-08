@@ -65,6 +65,7 @@ Casks/   Homebrew cask, so this repository can be tapped directly
 
 ```bash
 brew tap atorresg/pressviewer https://github.com/atorresg/pressViewer
+brew trust atorresg/pressviewer   # Homebrew asks you to trust third-party taps
 brew install --cask pressviewer
 ```
 

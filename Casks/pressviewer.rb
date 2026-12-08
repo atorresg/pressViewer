@@ -7,15 +7,15 @@ cask "pressviewer" do
   desc "Quick Look preview and Finder thumbnails for archives"
   homepage "https://github.com/atorresg/pressViewer"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "pressViewer.app"
 
   # The app is signed ad-hoc, so drop the quarantine flag to avoid a Gatekeeper prompt.
-  postflight do
-    system_command "/usr/bin/xattr",
-                   args: ["-dr", "com.apple.quarantine", "#{appdir}/pressViewer.app"],
-                   must_succeed: false
+  postflight_steps do
+    run "/usr/bin/xattr",
+        args: ["-dr", "com.apple.quarantine", "{{appdir}}/pressViewer.app"],
+        must_succeed: false
   end
 
   caveats <<~EOS
