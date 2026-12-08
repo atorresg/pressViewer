@@ -2,6 +2,23 @@ import AppKit
 import QuickLookUI
 import WebKit
 
+/// `WKUserContentController` keeps a **strong** reference to its message handlers, so registering
+/// the view controller directly creates a cycle (controller -> web view -> configuration ->
+/// user content controller -> controller). The controller then never deallocates, its web view
+/// never does either, and WebKit leaves one Web Content process alive per previewed file. The
+/// proxy holds the controller weakly so closing a preview really tears everything down.
+private final class WeakScriptMessageDelegate: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+
+    init(target: WKScriptMessageHandler) {
+        self.target = target
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
 /// View-based Quick Look preview: hosts the HTML in a WKWebView so the preview can ask for a
 /// password and re-render without closing the window.
 final class PreviewViewController: NSViewController, QLPreviewingController, WKScriptMessageHandler, WKNavigationDelegate {
@@ -10,6 +27,8 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     private lazy var palette = ThemePalette.palette(for: settings.theme, systemIsDark: SystemAppearance.isDark())
 
     private var webView: WKWebView!
+    /// Weak bridge to the script message handler; see `WeakScriptMessageDelegate`.
+    private var messageProxy: WeakScriptMessageDelegate?
     private var fileURL: URL?
     /// Set once the user dismisses the password dialog, so we do not nag again.
     private var passwordDialogDismissed = false
@@ -39,12 +58,36 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     private var queuedScripts: [String] = []
 
     override func loadView() {
-        let configuration = WKWebViewConfiguration()
-        configuration.userContentController.add(self, name: "pv")
-        webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 820, height: 660), configuration: configuration)
-        webView.navigationDelegate = self
-        view = webView
+        view = makeWebView()
         logger.info("loadView: web view ready")
+    }
+
+    /// Builds a web view registered for the `pv` script channel.
+    private func makeWebView() -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        let proxy = WeakScriptMessageDelegate(target: self)
+        configuration.userContentController.add(proxy, name: "pv")
+        messageProxy = proxy
+
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 820, height: 660), configuration: configuration)
+        webView.navigationDelegate = self
+        self.webView = webView
+        return webView
+    }
+
+    /// Quick Look keeps this extension process alive after the window closes, so let go of what
+    /// the closed preview no longer needs.
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        thumbnailCache.removeAll()
+        thumbnailOrder.removeAll()
+        queuedScripts.removeAll()
+    }
+
+    deinit {
+        webView?.stopLoading()
+        webView?.navigationDelegate = nil
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "pv")
     }
 
     override var preferredContentSize: NSSize {
@@ -54,6 +97,8 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
 
     func preparePreviewOfFile(at url: URL, completionHandler: @escaping (Error?) -> Void) {
         // Quick Look may reuse this controller for another file, so start from a clean state.
+        // The web view is kept: a new document replaces the previous one in the same Web Content
+        // process, so reusing a controller never adds a process.
         fileURL = url
         currentListing = nil
         viewMode = .list
