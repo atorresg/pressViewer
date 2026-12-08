@@ -22,15 +22,28 @@ jobs:
         run: ./fetch-tools.sh
 
       - name: Build and package
-        run: ./release.sh "${GITHUB_REF_NAME#v}"
+        run: |
+          # Tags carry the version; a manual run falls back to the one in project.yml.
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            ./release.sh "${GITHUB_REF_NAME#v}"
+          else
+            ./release.sh
+          fi
 
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/pressViewer-*.zip \
-            --title "pressViewer ${GITHUB_REF_NAME#v}" --generate-notes
+          # The release may already exist (for example when it was published from a machine with
+          # ./release.sh PUBLISH=1), so upload the asset instead of failing on a duplicate tag.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/pressViewer-*.zip --clobber
+            echo "Release $GITHUB_REF_NAME already existed; asset replaced."
+          else
+            gh release create "$GITHUB_REF_NAME" dist/pressViewer-*.zip \
+              --title "pressViewer ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
 
       - name: Upload artifact
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
