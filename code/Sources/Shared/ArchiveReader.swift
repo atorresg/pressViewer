@@ -16,7 +16,7 @@ enum ArchiveReader {
 
         let result = await listArchive(url: url, settings: settings, password: password, loadPeek: loadPeek, allowFallback: allowFallback)
         guard case .success(var listing) = result else { return result }
-        if loadPeek, let path = ensurePeekPath, !path.isEmpty {
+        if let path = ensurePeekPath, !path.isEmpty {
             listing = await withPeek(listing, url: url, password: password, path: path)
         }
         return .success(listing)

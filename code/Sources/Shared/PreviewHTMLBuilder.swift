@@ -35,19 +35,15 @@ enum PreviewHTMLBuilder {
         let totalRows = ArchiveTree.flatten(tree).count
         let truncatedRows = totalRows > maxRenderedRows
 
-        var renderer = RowRenderer(
-            listing: listing,
-            settings: settings,
-            budget: maxRenderedRows,
-            totalRows: totalRows
-        )
-        var rowHTML = renderer.render(nodes: tree, depth: 0)
-        var plainLines = renderer.plainLines
-        var peekBlocks = renderer.peekBlocks
-        var renderedRows = renderer.rendered
+        var rowHTML = ""
+        var plainLines: [String] = []
+        var peekBlocks = ""
+        var renderedRows = 0
 
         if viewMode == .grid {
-            var index = renderer.peekIndex
+            // Only the folder that is open: rendering the whole tree here would embed payloads and
+            // markup for entries the user cannot even see.
+            var index = 0
             rowHTML = gridHTML(
                 tree: tree,
                 listing: listing,
@@ -57,7 +53,25 @@ enum PreviewHTMLBuilder {
                 peekBlocks: &peekBlocks,
                 peekIndex: &index
             )
-            renderedRows = children(of: gridPath, in: tree).count
+            let visible = children(of: gridPath, in: tree)
+            renderedRows = visible.count
+            plainLines = visible.map { node in
+                let size = settings.showSizes
+                    ? ArchiveFormatting.bytes(node.isDirectory ? node.totalSize : (node.entry?.size ?? 0))
+                    : ""
+                return "\(node.isDirectory ? "▸ " : "  ")\(node.name)\(size.isEmpty ? "" : "  \(size)")"
+            }
+        } else {
+            var renderer = RowRenderer(
+                listing: listing,
+                settings: settings,
+                budget: maxRenderedRows,
+                totalRows: totalRows
+            )
+            rowHTML = renderer.render(nodes: tree, depth: 0)
+            plainLines = renderer.plainLines
+            peekBlocks = renderer.peekBlocks
+            renderedRows = renderer.rendered
         }
 
         let badge = escape(ArchiveFormat.badge(for: url, listing: listing))
@@ -938,9 +952,19 @@ enum PreviewHTMLBuilder {
 
       window.__pvSetThumbnail = function (path, uri) { setThumb(path, uri); };
 
-      // Lazy thumbnails for listings that cannot be read in one pass (7zz).
-      const thumbTargets = document.querySelectorAll('.cell[data-thumb="1"]');
+      // Thumbnails are requested for the cells that are actually visible, in batches, so neither
+      // the extension nor the page ever holds the whole folder in memory.
+      const thumbTargets = Array.prototype.slice.call(document.querySelectorAll('.cell[data-thumb="1"]'));
       if (thumbTargets.length && 'IntersectionObserver' in window) {
+        const waiting = [];
+        let timer = null;
+
+        function flush() {
+          timer = null;
+          const paths = waiting.splice(0, 48);
+          if (paths.length && bridge) { bridge.postMessage({ action: 'thumbs', paths: paths }); }
+        }
+
         const observer = new IntersectionObserver(function (entries) {
           entries.forEach(function (entry) {
             if (!entry.isIntersecting) { return; }
@@ -948,9 +972,11 @@ enum PreviewHTMLBuilder {
             observer.unobserve(cell);
             if (!cell.dataset.thumb) { return; }
             cell.dataset.thumb = 'requested';
-            if (bridge) { bridge.postMessage({ action: 'thumb', path: cell.dataset.path || '' }); }
+            waiting.push(cell.dataset.path || '');
           });
-        }, { root: document.querySelector('.content'), rootMargin: '200px' });
+          if (waiting.length && timer === null) { timer = setTimeout(flush, 120); }
+        }, { root: document.querySelector('.content'), rootMargin: '300px' });
+
         thumbTargets.forEach(function (cell) { observer.observe(cell); });
       }
 
@@ -1236,7 +1262,9 @@ enum PreviewHTMLBuilder {
                 }
 
                 if isImage {
-                    thumb = "<div class=\"thumb\" data-thumb=\"1\"><span class=\"ico file\"></span></div>"
+                    // The flag lives on the cell: the page watches cells, not the inner box.
+                    attrs += " data-thumb=\"1\""
+                    thumb = "<div class=\"thumb\"><span class=\"ico file\"></span></div>"
                 }
                 if locked {
                     attrs += " data-unlock=\"1\" title=\"Click to enter the password\""

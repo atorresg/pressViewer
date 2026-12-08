@@ -151,17 +151,22 @@ struct LibArchiveEngine {
         throw ArchiveError.cannotOpen("the entry does not exist in the archive")
     }
 
-    /// Reads several entries in a single pass, which is what the grid view needs for thumbnails.
-    func readEntries(
+    /// Hands every requested entry to `handler` as it is read, so the caller can reduce it to
+    /// something small and let the raw bytes go. Holding them all at once is what used to blow up
+    /// memory on archives full of photos.
+    func forEachEntry(
         url: URL,
         paths: Set<String>,
         password: String? = nil,
-        maxBytesPerEntry: Int = 12 * 1024 * 1024
-    ) throws -> [String: Data] {
+        maxBytesPerEntry: Int = 12 * 1024 * 1024,
+        handler: (String, Data) -> Void
+    ) throws {
+        guard !paths.isEmpty else { return }
+
         let archive = try open(url, password: password)
         defer { archive_read_free(archive) }
 
-        var result: [String: Data] = [:]
+        var seen = 0
         var entryPtr: OpaquePointer?
 
         while true {
@@ -175,11 +180,11 @@ struct LibArchiveEngine {
             }
             let (data, _, failed) = readData(archive: archive, maxBytes: maxBytesPerEntry)
             if !failed, !data.isEmpty {
-                result[path] = data
+                handler(path, data)
+                seen += 1
             }
-            if result.count == paths.count { break }
+            if seen == paths.count { break }
         }
-        return result
     }
 
     /// Extracts one entry (a file, or a whole folder) into `destination`.

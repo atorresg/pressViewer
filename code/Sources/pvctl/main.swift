@@ -151,6 +151,23 @@ case "extract":
         }
     }
 
+case "thumbs":
+    guard arguments.count >= 4 else { exit(2) }
+    let url = URL(fileURLWithPath: arguments[2])
+    let out = URL(fileURLWithPath: arguments[3])
+    let listing = try? SevenZipEngine.list(path: url.path, password: password, maxEntries: settings.maxEntries)
+    let paths = (listing?.visibleEntries ?? [])
+        .filter { !$0.isDirectory && ArchiveFormat.imageMimeType(for: $0.fileExtension) != nil }
+        .map(\.path)
+    print("imágenes en el archivo: \(paths.count)")
+    let thumbnails = ThumbnailCollector.collect(url: url, paths: paths, password: password)
+    print("miniaturas generadas: \(thumbnails.count)")
+    try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    for (path, data) in thumbnails {
+        let name = (path as NSString).lastPathComponent
+        try? data.write(to: out.appendingPathComponent(name + ".jpg"))
+    }
+
 case "html":
     guard arguments.count >= 4 else { exit(2) }
     let url = URL(fileURLWithPath: arguments[2])

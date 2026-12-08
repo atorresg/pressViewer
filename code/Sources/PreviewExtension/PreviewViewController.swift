@@ -29,8 +29,10 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     private var viewMode: PreviewHTMLBuilder.ViewMode = .list
     /// Folder currently open in the grid view ("" is the root of the archive).
     private var gridPath = ""
-    /// Thumbnail requests already in flight.
-    private var pendingThumbs: Set<String> = []
+    /// Thumbnails already generated, as data URIs, with a FIFO of keys to bound the cache.
+    private var thumbnailCache: [String: String] = [:]
+    private var thumbnailOrder: [String] = []
+    private let thumbnailCacheLimit = 300
     /// True once the current page finished loading; injections wait for it.
     private var pageReady = false
     /// Scripts that arrived before the page was ready.
@@ -62,7 +64,8 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         pendingPeekPath = nil
         pendingOpenPaths = []
         pendingExtractPath = nil
-        pendingThumbs.removeAll()
+        thumbnailCache.removeAll()
+        thumbnailOrder.removeAll()
         passwordDialogDismissed = false
         render(password: nil, completionHandler: completionHandler)
     }
@@ -80,16 +83,20 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
             return
         }
 
+
         // Capture everything the async block needs so it does not depend on `self` implicitly.
         let settings = self.settings
         let palette = self.palette
         let logger = self.logger
 
         Task { @MainActor [weak self] in
+            // Nothing is preloaded: peek payloads are read when an entry is actually opened, which
+            // keeps the page and this process small on archives full of photos.
             let result = await ArchiveReader.list(
                 url: url,
                 settings: settings,
                 password: password,
+                loadPeek: false,
                 ensurePeekPath: password != nil ? self?.pendingPeekPath : nil
             )
 
@@ -207,71 +214,53 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
             pendingOpenPaths = []
         }
         load(rendered.html)
-
-        if viewMode == .grid {
-            Task { @MainActor [weak self] in
-                await self?.collectThumbnails()
-            }
-        }
+        // The payloads are already in the page; do not keep a second copy here.
+        currentListing?.peek.removeAll(keepingCapacity: false)
     }
 
-    /// Generates the thumbnails for the grid in a single pass over the archive.
-    private func collectThumbnails() async {
-        guard viewMode == .grid, let listing = currentListing, let url = fileURL else { return }
-        guard listing.engine == .libarchive else { return }  // 7zz: la página las pide una a una
-
-        // Only the images of the folder that is currently open.
-        let paths = listing.visibleEntries
-            .filter { entry in
-                guard !entry.isDirectory, ArchiveFormat.imageMimeType(for: entry.fileExtension) != nil else { return false }
-                return (entry.path as NSString).deletingLastPathComponent == gridPath
-            }
-            .map(\.path)
-        guard !paths.isEmpty else { return }
-
-        let thumbnails = ThumbnailCollector.collect(url: url, paths: paths, password: currentPassword)
-        guard !thumbnails.isEmpty else { return }
+    /// Generates the thumbnails the page asked for (the visible cells), in a single pass, and
+    /// injects them. Entries already in the cache are answered without touching the archive.
+    private func loadThumbnails(paths: [String]) async {
+        guard let url = fileURL, !paths.isEmpty else { return }
 
         var map: [String: String] = [:]
-        for (path, data) in thumbnails {
-            map[path] = "data:image/jpeg;base64,\(data.base64EncodedString())"
+        var missing: [String] = []
+        for path in paths {
+            if let cached = thumbnailCache[path] {
+                map[path] = cached
+            } else {
+                missing.append(path)
+            }
         }
-        guard let json = try? JSONSerialization.data(withJSONObject: map, options: []),
+
+        if !missing.isEmpty {
+            let thumbnails = ThumbnailCollector.collect(
+                url: url,
+                paths: missing,
+                password: currentPassword,
+                maxCount: missing.count
+            )
+            for (path, data) in thumbnails {
+                let uri = "data:image/jpeg;base64,\(data.base64EncodedString())"
+                map[path] = uri
+                thumbnailCache[path] = uri
+                thumbnailOrder.append(path)
+            }
+        }
+
+        // Bound the cache: drop the oldest thumbnails first.
+        while thumbnailOrder.count > thumbnailCacheLimit {
+            let key = thumbnailOrder.removeFirst()
+            thumbnailCache[key] = nil
+        }
+
+        guard !map.isEmpty,
+              let json = try? JSONSerialization.data(withJSONObject: map, options: []),
               let jsonString = String(data: json, encoding: .utf8)
         else { return }
 
-        logger.info("Grid: \(thumbnails.count) thumbnails for \(url.lastPathComponent, privacy: .public)")
+        logger.info("Grid: \(map.count) thumbnails (cache \(self.thumbnailCache.count))")
         evaluate("window.__pvSetThumbnails && window.__pvSetThumbnails(\(jsonString))")
-    }
-
-    /// Lazy thumbnail for listings that cannot be read in one pass.
-    private func loadThumbnail(path: String) async {
-        guard let url = fileURL else { return }
-
-        let data: Data?
-        if currentEngine == .sevenZip {
-            if case .success(let bytes) = await SevenZipClient.shared.read(
-                path: url.path,
-                entry: path,
-                password: currentPassword,
-                maxBytes: ThumbnailCollector.maxEntryBytes
-            ) {
-                data = bytes
-            } else {
-                data = nil
-            }
-        } else {
-            data = try? LibArchiveEngine().read(
-                url: url,
-                entryPath: path,
-                maxBytes: ThumbnailCollector.maxEntryBytes,
-                password: currentPassword
-            )
-        }
-
-        guard let data, let thumbnail = ThumbnailCollector.thumbnail(from: data) else { return }
-        let uri = "data:image/jpeg;base64,\(thumbnail.base64EncodedString())"
-        evaluate("window.__pvSetThumbnail && window.__pvSetThumbnail(\(Self.jsonString(path)), \(Self.jsonString(uri)))")
     }
 
     private func loadPeek(path: String) async {
@@ -401,12 +390,9 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
             return
         }
 
-        if body["action"] as? String == "thumb", let path = body["path"] as? String, !path.isEmpty {
-            guard !pendingThumbs.contains(path) else { return }
-            pendingThumbs.insert(path)
+        if body["action"] as? String == "thumbs", let paths = body["paths"] as? [String], !paths.isEmpty {
             Task { @MainActor [weak self] in
-                await self?.loadThumbnail(path: path)
-                self?.pendingThumbs.remove(path)
+                await self?.loadThumbnails(paths: paths)
             }
             return
         }

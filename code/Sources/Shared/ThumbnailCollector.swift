@@ -34,7 +34,8 @@ enum ThumbnailCollector {
         return encoded as Data
     }
 
-    /// Reads the requested entries in a single pass and returns their thumbnails.
+    /// Reads the requested entries in a single pass and returns their thumbnails. Each entry is
+    /// reduced to a small JPEG as soon as it is read, so peak memory is one image, not all of them.
     static func collect(
         url: URL,
         paths: [String],
@@ -44,19 +45,19 @@ enum ThumbnailCollector {
         guard !paths.isEmpty else { return [:] }
 
         let wanted = Set(paths.prefix(maxCount))
-        let entries = (try? LibArchiveEngine().readEntries(
+        var thumbnails: [String: Data] = [:]
+
+        try? LibArchiveEngine().forEachEntry(
             url: url,
             paths: wanted,
             password: password,
             maxBytesPerEntry: maxEntryBytes
-        )) ?? [:]
-
-        var thumbnails: [String: Data] = [:]
-        for (path, data) in entries {
+        ) { path, data in
             if let thumbnail = thumbnail(from: data) {
                 thumbnails[path] = thumbnail
             }
         }
+
         return thumbnails
     }
 }
