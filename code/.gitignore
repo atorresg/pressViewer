@@ -1,0 +1,9 @@
+.build/
+.build.log
+DerivedData/
+tools/7zz
+tools/7z*.tar.xz
+tools/7zip-license.txt
+*.xcuserdatad
+xcuserdata/
+.DS_Store

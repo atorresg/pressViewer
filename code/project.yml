@@ -1,0 +1,282 @@
+name: pressViewer
+
+options:
+  bundleIdPrefix: com.alex
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+  xcodeVersion: "27"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    ALWAYS_SEARCH_USER_PATHS: NO
+
+schemes:
+  pressViewer:
+    build:
+      targets:
+        pressViewer: all
+    run:
+      config: Release
+  pvctl:
+    build:
+      targets:
+        pvctl: all
+    run:
+      config: Release
+
+targets:
+  pressViewer:
+    type: application
+    platform: macOS
+    sources:
+      - Sources/App
+      - Sources/Shared/ArchiveModels.swift
+      - Sources/Shared/LibArchiveEngine.swift
+      - Sources/Shared/PVLog.swift
+      - Sources/Shared/SevenZipEngine.swift
+      - Sources/Shared/SharedSettings.swift
+      - Sources/Shared/ThemePalette.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alex.pressViewer
+        CODE_SIGN_ENTITLEMENTS: Sources/App/pressViewer.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Sources/CArchive/Bridging.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Sources/CArchive
+        OTHER_LDFLAGS: ["-larchive"]
+    info:
+      path: Sources/App/Info.plist
+      properties:
+        CFBundleDisplayName: pressViewer
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHighResolutionCapable: true
+        NSSupportsAutomaticGraphicsSwitching: true
+    dependencies:
+      - target: PreviewExtension
+      - target: ThumbnailExtension
+
+  PreviewExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Sources/PreviewExtension
+      - Sources/Shared/ArchiveModels.swift
+      - Sources/Shared/ArchiveReader.swift
+      - Sources/Shared/ArchiveTree.swift
+      - Sources/Shared/LibArchiveEngine.swift
+      - Sources/Shared/PVLog.swift
+      - Sources/Shared/PreviewErrorPage.swift
+      - Sources/Shared/PreviewHTMLBuilder.swift
+      - Sources/Shared/SevenZipEngine.swift
+      - Sources/Shared/SevenZipProtocol.swift
+      - Sources/Shared/SharedSettings.swift
+      - Sources/Shared/ThemePalette.swift
+      - Sources/Shared/ThumbnailRenderer.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alex.pressViewer.PreviewExtension
+        CODE_SIGN_ENTITLEMENTS: Sources/PreviewExtension/PreviewExtension.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Sources/CArchive/Bridging.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Sources/CArchive
+        OTHER_LDFLAGS: ["-larchive"]
+        SKIP_INSTALL: YES
+    dependencies:
+      - target: SevenZipXPC
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/XPCServices
+    info:
+      path: Sources/PreviewExtension/Info.plist
+      properties:
+        CFBundleDisplayName: pressViewer Preview
+        NSExtension:
+          NSExtensionAttributes:
+            QLIsDataBasedPreview: false
+            QLSupportsSearchableItems: false
+            QLSupportedContentTypes:
+              - public.zip-archive
+              - com.winzip.zipx-archive
+              - public.tar-archive
+              - public.tar-bzip2-archive
+              - org.gnu.gnu-zip-tar-archive
+              - public.lzip-tar-archive
+              - org.tukaani.tar-xz-archive
+              - org.gnu.gnu-zip-archive
+              - public.bzip2-archive
+              - org.tukaani.xz-archive
+              - public.lzip-archive
+              - org.7-zip.7-zip-archive
+              - com.rarlab.rar-archive
+              - com.microsoft.cab
+              - public.cpio-archive
+              - public.iso-image
+              - com.apple.xar-archive
+              - com.apple.xip-archive
+              - com.apple.installer-package-archive
+              - com.apple.itunes.ipsw
+              - com.apple.disk-image-cdr
+              - com.sun.java-archive
+              - com.sun.web-application-archive
+              - public.archive.apk
+              - public.archive.lha
+              - org.debian.deb-archive
+              - com.redhat.rpm-archive
+              - org.idpf.epub-container
+              - org.python.wheel
+              - dyn.ah62d4rv4ge8xs8u
+              - dyn.ah62d4rv4ge80c6dp
+              - dyn.ah62d4rv4ge80g2pc
+              - dyn.ah62d4rv4ge80k3pc
+              - dyn.ah62d4rv4ge8024db
+              - dyn.ah62d4rv4ge81e2pw
+              - dyn.ah62d4rv4ge81e6dr
+              - dyn.ah62d4rv4ge8028u
+              - dyn.ah62d4rv4ge81u8u
+              - dyn.ah62d4rv4ge81k5d4
+              - dyn.ah62d4rv4ge81k8d4
+              - dyn.ah62d4rv4ge81s4dq
+              - dyn.ah62d4rv4ge81y4puta
+          NSExtensionPointIdentifier: com.apple.quicklook.preview
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PreviewViewController
+
+  ThumbnailExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Sources/ThumbnailExtension
+      - Sources/Shared/ArchiveModels.swift
+      - Sources/Shared/ArchiveReader.swift
+      - Sources/Shared/ArchiveTree.swift
+      - Sources/Shared/LibArchiveEngine.swift
+      - Sources/Shared/PVLog.swift
+      - Sources/Shared/PreviewErrorPage.swift
+      - Sources/Shared/PreviewHTMLBuilder.swift
+      - Sources/Shared/SevenZipEngine.swift
+      - Sources/Shared/SevenZipProtocol.swift
+      - Sources/Shared/SharedSettings.swift
+      - Sources/Shared/ThemePalette.swift
+      - Sources/Shared/ThumbnailRenderer.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alex.pressViewer.ThumbnailExtension
+        CODE_SIGN_ENTITLEMENTS: Sources/ThumbnailExtension/ThumbnailExtension.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Sources/CArchive/Bridging.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Sources/CArchive
+        OTHER_LDFLAGS: ["-larchive"]
+        SKIP_INSTALL: YES
+    info:
+      path: Sources/ThumbnailExtension/Info.plist
+      properties:
+        CFBundleDisplayName: pressViewer Thumbnails
+        NSExtension:
+          NSExtensionAttributes:
+            QLSupportedContentTypes:
+              - public.zip-archive
+              - com.winzip.zipx-archive
+              - public.tar-archive
+              - public.tar-bzip2-archive
+              - org.gnu.gnu-zip-tar-archive
+              - public.lzip-tar-archive
+              - org.tukaani.tar-xz-archive
+              - org.gnu.gnu-zip-archive
+              - public.bzip2-archive
+              - org.tukaani.xz-archive
+              - public.lzip-archive
+              - org.7-zip.7-zip-archive
+              - com.rarlab.rar-archive
+              - com.microsoft.cab
+              - public.cpio-archive
+              - public.iso-image
+              - com.apple.xar-archive
+              - com.apple.xip-archive
+              - com.apple.installer-package-archive
+              - com.apple.itunes.ipsw
+              - com.apple.disk-image-cdr
+              - com.sun.java-archive
+              - com.sun.web-application-archive
+              - public.archive.apk
+              - public.archive.lha
+              - org.debian.deb-archive
+              - com.redhat.rpm-archive
+              - org.idpf.epub-container
+              - org.python.wheel
+              - dyn.ah62d4rv4ge8xs8u
+              - dyn.ah62d4rv4ge80c6dp
+              - dyn.ah62d4rv4ge80g2pc
+              - dyn.ah62d4rv4ge80k3pc
+              - dyn.ah62d4rv4ge8024db
+              - dyn.ah62d4rv4ge81e2pw
+              - dyn.ah62d4rv4ge81e6dr
+              - dyn.ah62d4rv4ge8028u
+              - dyn.ah62d4rv4ge81u8u
+              - dyn.ah62d4rv4ge81k5d4
+              - dyn.ah62d4rv4ge81k8d4
+              - dyn.ah62d4rv4ge81s4dq
+              - dyn.ah62d4rv4ge81y4puta
+          NSExtensionPointIdentifier: com.apple.quicklook.thumbnail
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ThumbnailProvider
+
+  SevenZipXPC:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - Sources/SevenZipXPC
+      - Sources/Shared/ArchiveModels.swift
+      - Sources/Shared/LibArchiveEngine.swift
+      - Sources/Shared/PVLog.swift
+      - Sources/Shared/SevenZipEngine.swift
+      - Sources/Shared/SevenZipProtocol.swift
+      - path: tools/7zz
+        buildPhase: resources
+      - path: tools/7zip-license.txt
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alex.pressViewer.SevenZipXPC
+        SKIP_INSTALL: YES
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Sources/CArchive/Bridging.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Sources/CArchive
+        OTHER_LDFLAGS: ["-larchive"]
+    info:
+      path: Sources/SevenZipXPC/Info.plist
+      properties:
+        CFBundleDisplayName: pressViewer 7zz
+        XPCService:
+          ServiceType: Application
+
+  pvctl:
+    type: tool
+    platform: macOS
+    sources:
+      - Sources/pvctl
+      - Sources/Shared/ArchiveModels.swift
+      - Sources/Shared/ArchiveReader.swift
+      - Sources/Shared/ArchiveTree.swift
+      - Sources/Shared/LibArchiveEngine.swift
+      - Sources/Shared/PVLog.swift
+      - Sources/Shared/PreviewErrorPage.swift
+      - Sources/Shared/PreviewHTMLBuilder.swift
+      - Sources/Shared/SevenZipEngine.swift
+      - Sources/Shared/SevenZipProtocol.swift
+      - Sources/Shared/SharedSettings.swift
+      - Sources/Shared/ThemePalette.swift
+      - Sources/Shared/ThumbnailRenderer.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alex.pressViewer.pvctl
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Sources/CArchive/Bridging.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Sources/CArchive
+        OTHER_LDFLAGS: ["-larchive"]
