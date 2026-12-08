@@ -18,7 +18,7 @@ fi
 python3 - "$VERSION" "$SHA" <<'PY'
 import pathlib, re, sys
 version, sha = sys.argv[1], sys.argv[2]
-path = pathlib.Path("Casks/pressviewer.rb")
+path = pathlib.Path("../Casks/pressviewer.rb")
 text = path.read_text()
 text = re.sub(r'version "[^"]+"', f'version "{version}"', text, count=1)
 text = re.sub(r'sha256 "[^"]+"', f'sha256 "{sha}"', text, count=1)

@@ -56,8 +56,9 @@ ipsw, jar, war, apk, deb, rpm, epub, whl, lha… The exact list of UTIs lives in
 ## Repository layout
 
 ```
-code/   the project (this folder)
-icon/   artwork: pressViewer.svg, the source of the app icon
+code/    the project (this folder)
+icon/    artwork: pressViewer.svg, the source of the app icon
+Casks/   Homebrew cask, so this repository can be tapped directly
 ```
 
 ## Install with Homebrew
@@ -156,12 +157,13 @@ expects and rebuild:
 cd code
 ./release.sh 0.2.0              # build, zip and print the sha256
 PUBLISH=1 ./release.sh 0.2.0    # also create the GitHub release (needs gh, logged in)
-./scripts/update-cask.sh 0.2.0  # update Casks/pressviewer.rb with the new version and checksum
+./scripts/update-cask.sh 0.2.0  # update ../Casks/pressviewer.rb with the new version and checksum
 ```
 
-Pushing a `v*` tag runs the same steps in GitHub Actions and publishes the release. The cask in
-`Casks/pressviewer.rb` is the source of truth; copy it to a dedicated `homebrew-pressviewer` tap if
-you prefer the shorter `brew install --cask atorresg/pressviewer/pressviewer` form.
+Pushing a `v*` tag runs the same steps in GitHub Actions and publishes the release. The cask lives at
+the repository root (`Casks/pressviewer.rb`) so the repository itself can be tapped; copy it to a
+dedicated `homebrew-pressviewer` repository if you prefer the shorter
+`brew install --cask atorresg/pressviewer/pressviewer` form.
 
 ## Development
 

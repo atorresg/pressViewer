@@ -1,6 +1,6 @@
 cask "pressviewer" do
   version "0.1.0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "e614154f7f33ef6afd4093b78a0e7fa580a278bbed7282dc1dcdfcadf21c24a0"
 
   url "https://github.com/atorresg/pressViewer/releases/download/v#{version}/pressViewer-#{version}.zip"
   name "pressViewer"
