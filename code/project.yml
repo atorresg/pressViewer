@@ -82,6 +82,7 @@ targets:
       - Sources/Shared/SevenZipProtocol.swift
       - Sources/Shared/SharedSettings.swift
       - Sources/Shared/ThemePalette.swift
+      - Sources/Shared/ThumbnailCollector.swift
       - Sources/Shared/ThumbnailRenderer.swift
     settings:
       base:
@@ -273,6 +274,7 @@ targets:
       - Sources/Shared/SevenZipProtocol.swift
       - Sources/Shared/SharedSettings.swift
       - Sources/Shared/ThemePalette.swift
+      - Sources/Shared/ThumbnailCollector.swift
       - Sources/Shared/ThumbnailRenderer.swift
     settings:
       base:

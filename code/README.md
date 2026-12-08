@@ -9,7 +9,9 @@ is inside a `.zip`, `.rar`, `.7z`, `.tar.gz`… without opening or extracting it
 - **Finder thumbnails** (thumbnail extension): a header with the format, file count and total size,
   plus a summary of the tree. dotViewer-style, with light/dark themes.
 - **Quick Look preview**: the full folder tree, sizes, dates, padlocks on encrypted entries, search
-  by name, expand/collapse all, and copy the listing.
+  by name, expand/collapse all, and copy the listing. A **LIST / GRID** switch in the header turns
+  the preview into a folder browser: the grid shows only the contents of the current folder (folders
+  to open, files with thumbnails) with breadcrumbs to go back up.
 - **Peek**: click a text or image file inside the archive to see its contents without extracting it,
   and move between the files of the same folder with the previous/next arrows (disabled on the first
   and last file).

@@ -5,7 +5,7 @@ import Foundation
 ///
 ///   pvctl list <archive> [--password <pw>]
 ///   pvctl list7z <archive> [--password <pw>]   force the 7zz engine (no XPC, no libarchive)
-///   pvctl html <archive> <out.html> [--password <pw>] [--open <entry>] [--ensure <entry>] [--expand a,b]
+///   pvctl html <archive> <out.html> [--password <pw>] [--open <entry>] [--ensure <entry>] [--expand a,b] [--view list|grid] [--grid-path <carpeta>]
 ///   pvctl engines
 
 var arguments = CommandLine.arguments
@@ -34,6 +34,20 @@ if let index = arguments.firstIndex(of: "--ensure"), index + 1 < arguments.count
 var restoreOpenPaths: [String] = []
 if let index = arguments.firstIndex(of: "--expand"), index + 1 < arguments.count {
     restoreOpenPaths = arguments[index + 1].split(separator: ",").map(String.init)
+    arguments.removeSubrange(index...(index + 1))
+}
+
+// --view list|grid picks the preview layout.
+var viewMode = PreviewHTMLBuilder.ViewMode.list
+if let index = arguments.firstIndex(of: "--view"), index + 1 < arguments.count {
+    viewMode = PreviewHTMLBuilder.ViewMode(rawValue: arguments[index + 1]) ?? .list
+    arguments.removeSubrange(index...(index + 1))
+}
+
+// --grid-path <folder> opens the grid view inside that folder.
+var gridPath = ""
+if let index = arguments.firstIndex(of: "--grid-path"), index + 1 < arguments.count {
+    gridPath = arguments[index + 1]
     arguments.removeSubrange(index...(index + 1))
 }
 
@@ -149,7 +163,9 @@ case "html":
         settings: settings,
         palette: palette,
         autoPeekPath: autoPeekPath,
-        restoreOpenPaths: restoreOpenPaths
+        restoreOpenPaths: restoreOpenPaths,
+        viewMode: viewMode,
+        gridPath: gridPath
     )
     try? result.html.write(to: out, atomically: true, encoding: .utf8)
     print("wrote \(out.path) (\(result.renderedRows) rows, \(result.html.count) bytes)")

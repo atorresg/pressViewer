@@ -151,6 +151,37 @@ struct LibArchiveEngine {
         throw ArchiveError.cannotOpen("the entry does not exist in the archive")
     }
 
+    /// Reads several entries in a single pass, which is what the grid view needs for thumbnails.
+    func readEntries(
+        url: URL,
+        paths: Set<String>,
+        password: String? = nil,
+        maxBytesPerEntry: Int = 12 * 1024 * 1024
+    ) throws -> [String: Data] {
+        let archive = try open(url, password: password)
+        defer { archive_read_free(archive) }
+
+        var result: [String: Data] = [:]
+        var entryPtr: OpaquePointer?
+
+        while true {
+            let status = archive_read_next_header(archive, &entryPtr)
+            if status == ARCHIVE_EOF { break }
+            if status != ARCHIVE_OK && status != ARCHIVE_WARN { break }
+            guard let raw = entryPtr else { break }
+            guard let path = normalizedPath(raw), paths.contains(path) else {
+                archive_read_data_skip(archive)
+                continue
+            }
+            let (data, _, failed) = readData(archive: archive, maxBytes: maxBytesPerEntry)
+            if !failed, !data.isEmpty {
+                result[path] = data
+            }
+            if result.count == paths.count { break }
+        }
+        return result
+    }
+
     /// Extracts one entry (a file, or a whole folder) into `destination`.
     ///
     /// The clicked entry lands directly in `destination` under its own name — extracting

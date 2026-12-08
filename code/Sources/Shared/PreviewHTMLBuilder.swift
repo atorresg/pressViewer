@@ -7,6 +7,14 @@ enum PreviewHTMLBuilder {
     /// Rows rendered in the HTML. Beyond this the preview is trimmed and a banner explains it.
     static let maxRenderedRows = 5_000
 
+    enum ViewMode: String {
+        case list
+        case grid
+    }
+
+    static let extractIcon = "<svg class=\"extract-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 4v9.17l3.59-3.58L17 11l-5 5-5-5 1.41-1.41L12 13.17V4z\"/><path d=\"M5 18h14v2H5z\"/></svg>"
+    static let peekIcon = "<svg class=\"peek-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 5c-5 0-9 4.5-10 7 1 2.5 5 7 10 7s9-4.5 10-7c-1-2.5-5-7-10-7zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z\"/></svg>"
+
     struct Result {
         let html: String
         let renderedRows: Int
@@ -19,7 +27,9 @@ enum PreviewHTMLBuilder {
         palette: ThemePalette,
         notice: String? = nil,
         autoPeekPath: String? = nil,
-        restoreOpenPaths: [String] = []
+        restoreOpenPaths: [String] = [],
+        viewMode: ViewMode = .list,
+        gridPath: String = ""
     ) -> Result {
         let tree = ArchiveTree.build(entries: listing.visibleEntries)
         let totalRows = ArchiveTree.flatten(tree).count
@@ -31,10 +41,24 @@ enum PreviewHTMLBuilder {
             budget: maxRenderedRows,
             totalRows: totalRows
         )
-        let rowHTML = renderer.render(nodes: tree, depth: 0)
-        let plainLines = renderer.plainLines
-        let peekBlocks = renderer.peekBlocks
-        let renderedRows = renderer.rendered
+        var rowHTML = renderer.render(nodes: tree, depth: 0)
+        var plainLines = renderer.plainLines
+        var peekBlocks = renderer.peekBlocks
+        var renderedRows = renderer.rendered
+
+        if viewMode == .grid {
+            var index = renderer.peekIndex
+            rowHTML = gridHTML(
+                tree: tree,
+                listing: listing,
+                settings: settings,
+                gridPath: gridPath,
+                rootName: url.lastPathComponent,
+                peekBlocks: &peekBlocks,
+                peekIndex: &index
+            )
+            renderedRows = children(of: gridPath, in: tree).count
+        }
 
         let badge = escape(ArchiveFormat.badge(for: url, listing: listing))
         let meta = headerMeta(listing: listing)
@@ -61,6 +85,10 @@ enum PreviewHTMLBuilder {
             <span class="meta">\(meta)</span>
           </div>
           <div class="header-right">
+            <div class="toggle-bar header-toggle">
+              <button class="toggle-button\(viewMode == .list ? " active" : "")" data-view="list" title="List view">LIST</button>
+              <button class="toggle-button\(viewMode == .grid ? " active" : "")" data-view="grid" title="Thumbnail view">GRID</button>
+            </div>
             \(unlockButton)
             <button class="icon-button" id="expand-button" title="Expand or collapse all" aria-label="Expand or collapse all">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5 6 11h4v7.5h4V11h4z"/></svg>
@@ -79,9 +107,7 @@ enum PreviewHTMLBuilder {
         </div>
         \(banners)
         <div class="content">
-          <div class="tree" id="tree">
-        \(rowHTML)
-          </div>
+        \(viewMode == .grid ? rowHTML : "<div class=\"tree\" id=\"tree\">\n\(rowHTML)</div>")
         </div>
         <div id="peek-layer">\(peekBlocks)</div>
         <div class="toast" id="toast" hidden></div>
@@ -110,7 +136,7 @@ enum PreviewHTMLBuilder {
         var rendered = 0
         var plainLines: [String] = []
         var peekBlocks = ""
-        private var peekIndex = 0
+        var peekIndex = 0
 
         mutating func render(nodes: [ArchiveTreeNode], depth: Int, prefix: String = "") -> String {
             var html = ""
@@ -348,6 +374,105 @@ enum PreviewHTMLBuilder {
         }
 
         .icon-button svg { width: 16px; height: 16px; fill: currentColor; }
+
+        .toggle-bar {
+          display: inline-flex;
+          background: rgba(127,127,127,0.2);
+          border-radius: 10px;
+          padding: 2px;
+          margin-right: 2px;
+        }
+
+        .toggle-button {
+          border: none;
+          background: transparent;
+          color: var(--text);
+          padding: 4px 8px;
+          border-radius: 8px;
+          font-size: 11px;
+          cursor: pointer;
+        }
+
+        .toggle-button.active { background: var(--accent); color: white; }
+
+        .crumbs {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 4px;
+          margin-bottom: 10px;
+          font-size: 11px;
+        }
+
+        .crumb {
+          border: none;
+          background: transparent;
+          color: var(--muted);
+          cursor: pointer;
+          padding: 2px 6px;
+          border-radius: 6px;
+          font-size: 11px;
+        }
+
+        .crumb:hover { background: var(--surface-strong); color: var(--text); }
+        .crumb.active { color: var(--text); font-weight: 600; }
+        .crumb-sep { color: var(--muted); }
+
+        .empty { padding: 28px 8px; color: var(--muted); font-size: 12px; text-align: center; }
+
+        .grid .row.dir .thumb { background: transparent; }
+        .grid .row.dir .name { color: var(--folder); font-weight: 600; }
+
+        .grid {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          padding: 4px 2px 10px;
+        }
+
+        .grid .row {
+          flex-direction: column;
+          align-items: center;
+          gap: 5px;
+          width: 136px;
+          padding: 8px;
+          border-radius: 10px;
+          white-space: normal;
+          text-align: center;
+        }
+
+        .grid .thumb {
+          width: 112px;
+          height: 112px;
+          border-radius: 8px;
+          background: var(--surface-strong);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+          flex: none;
+        }
+
+        .grid .thumb img { width: 100%; height: 100%; object-fit: cover; }
+        .grid .thumb .ico { transform: scale(2.4); }
+
+        .grid .name {
+          flex: none;
+          max-width: 100%;
+          font-size: 11px;
+          line-height: 1.3;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+
+        .grid .meta-line { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; }
+        .grid .size, .grid .date { min-width: 0; text-align: center; }
+        .grid .peek-holder { display: inline-flex; width: 15px; height: 15px; color: var(--accent); opacity: 0.45; }
+        .grid .peek-holder svg { width: 15px; height: 15px; fill: currentColor; }
+        .grid .peek-holder.pending { opacity: 0.22; }
+        .grid .row:hover .peek-holder { opacity: 1; }
 
         .text-button {
           border: 1px solid var(--border);
@@ -651,6 +776,7 @@ enum PreviewHTMLBuilder {
       const searchCount = document.getElementById('search-count');
       const expandButton = document.getElementById('expand-button');
       const copyButton = document.getElementById('copy-button');
+      const viewButtons = document.querySelectorAll('[data-view]');
       const unlockButton = document.getElementById('unlock-button');
       const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pv;
 
@@ -786,6 +912,48 @@ enum PreviewHTMLBuilder {
         showToast(message || 'Could not extract');
       };
 
+      viewButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+          if (bridge) { bridge.postMessage({ action: 'view', mode: button.dataset.view }); }
+        });
+      });
+
+      function setThumb(path, uri) {
+        document.querySelectorAll('.cell[data-path]').forEach(function (cell) {
+          if (cell.dataset.path !== path) { return; }
+          const box = cell.querySelector('.thumb');
+          if (!box) { return; }
+          const image = document.createElement('img');
+          image.alt = '';
+          image.src = uri;
+          box.innerHTML = '';
+          box.appendChild(image);
+          cell.removeAttribute('data-thumb');
+        });
+      }
+
+      window.__pvSetThumbnails = function (map) {
+        Object.keys(map).forEach(function (path) { setThumb(path, map[path]); });
+      };
+
+      window.__pvSetThumbnail = function (path, uri) { setThumb(path, uri); };
+
+      // Lazy thumbnails for listings that cannot be read in one pass (7zz).
+      const thumbTargets = document.querySelectorAll('.cell[data-thumb="1"]');
+      if (thumbTargets.length && 'IntersectionObserver' in window) {
+        const observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (!entry.isIntersecting) { return; }
+            const cell = entry.target;
+            observer.unobserve(cell);
+            if (!cell.dataset.thumb) { return; }
+            cell.dataset.thumb = 'requested';
+            if (bridge) { bridge.postMessage({ action: 'thumb', path: cell.dataset.path || '' }); }
+          });
+        }, { root: document.querySelector('.content'), rootMargin: '200px' });
+        thumbTargets.forEach(function (cell) { observer.observe(cell); });
+      }
+
       function requestPeek(row) {
         if (!bridge) { return; }
         row.classList.add('loading');
@@ -904,6 +1072,18 @@ enum PreviewHTMLBuilder {
           return;
         }
 
+        const enter = event.target.closest('[data-grid-enter]');
+        if (enter) {
+          if (bridge) { bridge.postMessage({ action: 'grid-enter', path: enter.dataset.gridEnter || '' }); }
+          return;
+        }
+
+        const crumb = event.target.closest('[data-grid-path]');
+        if (crumb) {
+          if (bridge) { bridge.postMessage({ action: 'grid-path', path: crumb.dataset.gridPath || '' }); }
+          return;
+        }
+
         const panelExtract = event.target.closest('[data-extract-peek]');
         if (panelExtract) {
           const panel = panelExtract.closest('.peek');
@@ -977,6 +1157,102 @@ enum PreviewHTMLBuilder {
           }
         })();
         """
+    }
+
+    // MARK: - Grid view
+
+    /// Children of `path` in the tree; the root when the path cannot be found.
+    private static func children(of path: String, in tree: [ArchiveTreeNode]) -> [ArchiveTreeNode] {
+        guard !path.isEmpty else { return tree }
+        var nodes = tree
+        for component in path.split(separator: "/").map(String.init) {
+            guard let match = nodes.first(where: { $0.name == component && $0.isDirectory }) else { return tree }
+            nodes = match.children
+        }
+        return nodes
+    }
+
+    private static func crumbsHTML(path: String, rootName: String) -> String {
+        var html = "<div class=\"crumbs\"><button class=\"crumb\(path.isEmpty ? " active" : "")\" data-grid-path=\"\">\(escape(rootName))</button>"
+        var accumulated = ""
+        for component in path.split(separator: "/").map(String.init) {
+            accumulated = accumulated.isEmpty ? component : accumulated + "/" + component
+            html += "<span class=\"crumb-sep\">›</span>"
+            html += "<button class=\"crumb\(accumulated == path ? " active" : "")\" data-grid-path=\"\(escape(accumulated))\">\(escape(component))</button>"
+        }
+        return html + "</div>\n"
+    }
+
+    /// Grid of the current folder: folders to navigate into and files with a thumbnail area.
+    private static func gridHTML(
+        tree: [ArchiveTreeNode],
+        listing: ArchiveListing,
+        settings: SharedSettings.Snapshot,
+        gridPath: String,
+        rootName: String,
+        peekBlocks: inout String,
+        peekIndex: inout Int
+    ) -> String {
+        var html = crumbsHTML(path: gridPath, rootName: rootName)
+        let nodes = children(of: gridPath, in: tree)
+
+        guard !nodes.isEmpty else {
+            return html + "<div class=\"empty\">This folder is empty.</div>\n"
+        }
+
+        html += "<div class=\"grid\" id=\"grid\">\n"
+
+        for node in nodes {
+            let computedPath = gridPath.isEmpty ? node.name : gridPath + "/" + node.name
+            let path = node.entry?.path ?? computedPath
+            let name = escape(node.name)
+            let size = settings.showSizes
+                ? ArchiveFormatting.bytes(node.isDirectory ? node.totalSize : (node.entry?.size ?? 0))
+                : ""
+            let encrypted = node.entry?.isEncrypted == true
+            let locked = encrypted && !listing.unlocked
+
+            var attrs = " data-name=\"\(name)\" data-path=\"\(escape(path))\""
+            var icons = "<button class=\"extract-button\" data-extract=\"1\" title=\"Extract this \(node.isDirectory ? "folder" : "file")\" aria-label=\"Extract\">\(extractIcon)</button>"
+            var thumb = "<div class=\"thumb\"><span class=\"ico \(node.isDirectory ? "folder" : "file")\"></span></div>"
+            var meta = "<span class=\"size\">\(size)</span>"
+
+            if node.isDirectory {
+                attrs += " data-grid-enter=\"\(escape(path))\" title=\"Open folder\""
+                meta = "<span class=\"count\">\(node.fileCount)</span>" + meta
+            } else {
+                let isImage = ArchiveFormat.imageMimeType(for: node.entry?.fileExtension ?? "") != nil
+                let peekable = isImage || ArchiveFormat.isTextLike(path: path)
+
+                if !locked, let payload = listing.peek[path] {
+                    let id = "peek-\(peekIndex)"
+                    peekIndex += 1
+                    attrs += " data-peek=\"\(id)\" tabindex=\"0\" role=\"button\" title=\"View contents without extracting\""
+                    peekBlocks += peekBlock(id: id, payload: payload, name: node.name)
+                    icons += "<span class=\"peek-holder\">\(peekIcon)</span>"
+                } else if peekable, !locked {
+                    attrs += " data-peekable=\"1\" tabindex=\"0\" role=\"button\" title=\"View contents without extracting\""
+                    icons += "<span class=\"peek-holder pending\">\(peekIcon)</span>"
+                }
+
+                if isImage {
+                    thumb = "<div class=\"thumb\" data-thumb=\"1\"><span class=\"ico file\"></span></div>"
+                }
+                if locked {
+                    attrs += " data-unlock=\"1\" title=\"Click to enter the password\""
+                }
+            }
+
+            html += """
+            <div class="row \(node.isDirectory ? "dir" : "file") cell\(locked ? " locked" : "")"\(attrs)>
+              \(thumb)
+              <span class="name">\(name)</span>
+              <span class="meta-line">\(meta)\(icons)</span>
+            </div>
+            """
+        }
+
+        return html + "</div>\n"
     }
 
     // MARK: - Password prompt
