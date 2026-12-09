@@ -45,6 +45,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     private var pendingExtractPath: String?
     /// Last listing, so switching the view does not read the archive again.
     private var currentListing: ArchiveListing?
+    /// Current view of the open preview; every file starts with the configured default view.
     private var viewMode: PreviewHTMLBuilder.ViewMode = .list
     /// Folder currently open in the grid view ("" is the root of the archive).
     private var gridPath = ""
@@ -101,7 +102,9 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         // process, so reusing a controller never adds a process.
         fileURL = url
         currentListing = nil
-        viewMode = .list
+        // Every file starts with the view chosen in the settings app, never with the view of the
+        // file previewed before.
+        viewMode = PreviewHTMLBuilder.ViewMode(rawValue: settings.defaultView) ?? .list
         gridPath = ""
         currentPassword = nil
         currentEngine = .libarchive

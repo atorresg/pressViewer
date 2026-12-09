@@ -9,6 +9,7 @@ final class SettingsModel: ObservableObject {
     @Published var showDates: Bool { didSet { settings.showDates = showDates } }
     @Published var maxEntries: Int { didSet { settings.maxEntries = maxEntries } }
     @Published var thumbnailRows: Int { didSet { settings.thumbnailRows = thumbnailRows } }
+    @Published var defaultView: String { didSet { settings.defaultView = defaultView } }
     @Published var peekEnabled: Bool { didSet { settings.peekEnabled = peekEnabled } }
     @Published var sevenZipFallbackEnabled: Bool { didSet { settings.sevenZipFallbackEnabled = sevenZipFallbackEnabled } }
 
@@ -29,6 +30,7 @@ final class SettingsModel: ObservableObject {
         showDates = settings.showDates
         maxEntries = settings.maxEntries
         thumbnailRows = settings.thumbnailRows
+        defaultView = settings.defaultView
         peekEnabled = settings.peekEnabled
         sevenZipFallbackEnabled = settings.sevenZipFallbackEnabled
         settingsFilePath = settings.settingsFileURL?.path
@@ -63,6 +65,7 @@ final class SettingsModel: ObservableObject {
         showDates = true
         maxEntries = 20_000
         thumbnailRows = 12
+        defaultView = SettingsValues.defaults.defaultView
         peekEnabled = true
         sevenZipFallbackEnabled = true
     }

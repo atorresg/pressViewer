@@ -37,10 +37,10 @@ if let index = arguments.firstIndex(of: "--expand"), index + 1 < arguments.count
     arguments.removeSubrange(index...(index + 1))
 }
 
-// --view list|grid picks the preview layout.
-var viewMode = PreviewHTMLBuilder.ViewMode.list
+// --view list|grid picks the preview layout; without it the configured default view is used.
+var explicitViewMode: PreviewHTMLBuilder.ViewMode?
 if let index = arguments.firstIndex(of: "--view"), index + 1 < arguments.count {
-    viewMode = PreviewHTMLBuilder.ViewMode(rawValue: arguments[index + 1]) ?? .list
+    explicitViewMode = PreviewHTMLBuilder.ViewMode(rawValue: arguments[index + 1]) ?? .list
     arguments.removeSubrange(index...(index + 1))
 }
 
@@ -63,6 +63,7 @@ guard arguments.count >= 2 else {
 }
 
 var settings = SharedSettings.Snapshot.capture()
+var viewMode = explicitViewMode ?? PreviewHTMLBuilder.ViewMode(rawValue: settings.defaultView) ?? .list
 let command = arguments[1]
 
 // Testing overrides: PV_THEME=githubDark PV_DARK=1 pvctl html …
@@ -75,7 +76,8 @@ if let theme = ProcessInfo.processInfo.environment["PV_THEME"] {
         maxEntries: settings.maxEntries,
         peekEnabled: settings.peekEnabled,
         sevenZipFallbackEnabled: settings.sevenZipFallbackEnabled,
-        thumbnailRows: settings.thumbnailRows
+        thumbnailRows: settings.thumbnailRows,
+        defaultView: settings.defaultView
     )
 }
 let forcedDark = ProcessInfo.processInfo.environment["PV_DARK"].map { $0 == "1" }

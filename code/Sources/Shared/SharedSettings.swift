@@ -10,6 +10,12 @@ struct SettingsValues: Codable, Equatable {
     var peekEnabled: Bool
     var sevenZipFallbackEnabled: Bool
     var thumbnailRows: Int
+    /// View every preview opens with: one of `SettingsValues.viewModes`.
+    var defaultView: String
+
+    /// Views the preview can open with. Kept here (and not in `PreviewHTMLBuilder`) because the
+    /// settings app does not compile the HTML builder.
+    static let viewModes = ["list", "grid"]
 
     static let defaults = SettingsValues(
         theme: "auto",
@@ -19,8 +25,32 @@ struct SettingsValues: Codable, Equatable {
         maxEntries: 20_000,
         peekEnabled: true,
         sevenZipFallbackEnabled: true,
-        thumbnailRows: 12
+        thumbnailRows: 12,
+        defaultView: "list"
     )
+}
+
+extension SettingsValues {
+    private enum DecodingKeys: String, CodingKey {
+        case theme, showHeader, showSizes, showDates, maxEntries
+        case peekEnabled, sevenZipFallbackEnabled, thumbnailRows, defaultView
+    }
+
+    /// Mirrors written before `defaultView` existed must keep the rest of the user's settings, so
+    /// the new key is optional instead of failing the whole decode.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: DecodingKeys.self)
+        theme = try container.decode(String.self, forKey: .theme)
+        showHeader = try container.decode(Bool.self, forKey: .showHeader)
+        showSizes = try container.decode(Bool.self, forKey: .showSizes)
+        showDates = try container.decode(Bool.self, forKey: .showDates)
+        maxEntries = try container.decode(Int.self, forKey: .maxEntries)
+        peekEnabled = try container.decode(Bool.self, forKey: .peekEnabled)
+        sevenZipFallbackEnabled = try container.decode(Bool.self, forKey: .sevenZipFallbackEnabled)
+        thumbnailRows = try container.decode(Int.self, forKey: .thumbnailRows)
+        defaultView = try container.decodeIfPresent(String.self, forKey: .defaultView)
+            ?? SettingsValues.defaults.defaultView
+    }
 }
 
 /// Settings shared between the host app and the Quick Look extensions.
@@ -96,6 +126,15 @@ final class SharedSettings {
         set { values.thumbnailRows = min(max(newValue, 4), 40); persist() }
     }
 
+    /// View every preview opens with ("list" or "grid"); anything else falls back to the list.
+    var defaultView: String {
+        get { SettingsValues.viewModes.contains(values.defaultView) ? values.defaultView : SettingsValues.defaults.defaultView }
+        set {
+            values.defaultView = SettingsValues.viewModes.contains(newValue) ? newValue : SettingsValues.defaults.defaultView
+            persist()
+        }
+    }
+
     /// Snapshot used by the Quick Look extensions (they read once per request).
     struct Snapshot: Sendable {
         let theme: String
@@ -106,6 +145,7 @@ final class SharedSettings {
         let peekEnabled: Bool
         let sevenZipFallbackEnabled: Bool
         let thumbnailRows: Int
+        let defaultView: String
 
         static func capture(_ settings: SharedSettings = .shared) -> Snapshot {
             Snapshot(
@@ -116,7 +156,8 @@ final class SharedSettings {
                 maxEntries: settings.maxEntries,
                 peekEnabled: settings.peekEnabled,
                 sevenZipFallbackEnabled: settings.sevenZipFallbackEnabled,
-                thumbnailRows: settings.thumbnailRows
+                thumbnailRows: settings.thumbnailRows,
+                defaultView: settings.defaultView
             )
         }
     }
@@ -177,6 +218,7 @@ final class SharedSettings {
         values.sevenZipFallbackEnabled = defaults.bool(forKey: "pv.sevenZipFallback")
         let rows = defaults.integer(forKey: "pv.thumbnailRows")
         if rows > 0 { values.thumbnailRows = rows }
+        values.defaultView = defaults.string(forKey: "pv.defaultView") ?? values.defaultView
         return values
     }
 
@@ -189,5 +231,6 @@ final class SharedSettings {
         defaults.set(values.peekEnabled, forKey: "pv.peekEnabled")
         defaults.set(values.sevenZipFallbackEnabled, forKey: "pv.sevenZipFallback")
         defaults.set(values.thumbnailRows, forKey: "pv.thumbnailRows")
+        defaults.set(values.defaultView, forKey: "pv.defaultView")
     }
 }

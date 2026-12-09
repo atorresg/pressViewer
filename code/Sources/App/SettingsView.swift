@@ -35,6 +35,11 @@ struct SettingsView: View {
                         Text(theme.title).tag(theme.id)
                     }
                 }
+                Picker("Default view", selection: $model.defaultView) {
+                    Text("List").tag("list")
+                    Text("Grid").tag("grid")
+                }
+                .pickerStyle(.segmented)
                 Toggle("Show header", isOn: $model.showHeader)
                 Toggle("Show sizes", isOn: $model.showSizes)
                 Toggle("Show dates", isOn: $model.showDates)
