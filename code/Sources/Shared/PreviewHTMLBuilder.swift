@@ -94,6 +94,22 @@ enum PreviewHTMLBuilder {
 
     // MARK: - Pieces
 
+    /// Inline SVG row icons: they scale with the row, follow the palette through `currentColor`
+    /// and need no external resource (the preview is sandboxed and offline).
+    private enum RowIcon {
+        static let folder = """
+        <svg viewBox="0 0 16 14" aria-hidden="true"><path d="M1.6 3.1A1.5 1.5 0 0 1 3.1 1.6h2.6c.42 0 .81.22 1.03.58l.66 1.08h4.5a1.5 1.5 0 0 1 1.5 1.5v6.64a1.5 1.5 0 0 1-1.5 1.5H3.1a1.5 1.5 0 0 1-1.5-1.5z" fill="currentColor" opacity=".45"/><path d="M1.6 6.1h12.8v4.8a1.5 1.5 0 0 1-1.5 1.5H3.1a1.5 1.5 0 0 1-1.5-1.5z" fill="currentColor"/></svg>
+        """
+
+        static let file = """
+        <svg viewBox="0 0 16 18" aria-hidden="true"><path d="M4.4 1.7h4.4l3.9 3.9v9.2a1.5 1.5 0 0 1-1.5 1.5H4.4a1.5 1.5 0 0 1-1.5-1.5V3.2a1.5 1.5 0 0 1 1.5-1.5z" fill="currentColor" opacity=".18"/><path d="M4.4 1.7h4.4l3.9 3.9v9.2a1.5 1.5 0 0 1-1.5 1.5H4.4a1.5 1.5 0 0 1-1.5-1.5V3.2a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8.8 1.8v3.8h3.8z" fill="currentColor"/><path d="M5.3 9.6h5.4M5.3 12.4h5.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        """
+
+        static let link = """
+        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M6.9 9.1a2.6 2.6 0 0 0 3.7 0l2.1-2.1a2.6 2.6 0 0 0-3.7-3.7l-1 1"/><path d="M9.1 6.9a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l1-1"/></svg>
+        """
+    }
+
     /// Recursive renderer: guarantees correct <details> nesting and keeps a row budget.
     private struct RowRenderer {
         let listing: ArchiveListing
@@ -136,6 +152,7 @@ enum PreviewHTMLBuilder {
             let encrypted = node.entry?.isEncrypted == true
             let isSymlink = node.entry?.isSymlink == true
             let iconClass = node.isDirectory ? "folder" : (isSymlink ? "link" : "file")
+            let icon = node.isDirectory ? RowIcon.folder : (isSymlink ? RowIcon.link : RowIcon.file)
 
             var meta = ""
             if node.isDirectory {
@@ -155,7 +172,7 @@ enum PreviewHTMLBuilder {
 
             return """
             <div class="row \(node.isDirectory ? "dir" : "file")\(locked ? " locked" : "")" style="--depth:\(depth)" data-name="\(name)"\(pathAttr)\(unlockAttr)>
-              <span class="ico \(iconClass)"></span><span class="name">\(name)</span>\(meta)\(extractIcon)<span class="size">\(size)</span><span class="date">\(date)</span>
+              <span class="ico \(iconClass)">\(icon)</span><span class="name">\(name)</span>\(meta)\(extractIcon)<span class="size">\(size)</span><span class="date">\(date)</span>
             </div>
             """
         }
@@ -375,35 +392,17 @@ enum PreviewHTMLBuilder {
 
         details.dir[open] > summary .row::before { content: "▾"; }
 
-        .ico { display: inline-block; position: relative; flex: none; }
+        .ico { display: inline-block; flex: none; }
+        .ico svg { display: block; }
 
-        .ico.folder {
-          width: 14px;
-          height: 11px;
-          background: var(--folder);
-          border-radius: 2px 3px 3px 3px;
-          opacity: 0.85;
-        }
+        .ico.folder { color: var(--folder); }
+        .ico.folder svg { width: 16px; height: 14px; }
 
-        .ico.folder::before {
-          content: "";
-          position: absolute;
-          left: 0;
-          top: -3px;
-          width: 7px;
-          height: 3px;
-          background: var(--folder);
-          border-radius: 2px 2px 0 0;
-        }
+        .ico.file { color: color-mix(in srgb, var(--text) 42%, var(--muted)); }
+        .ico.file svg { width: 14px; height: 16px; }
 
-        .ico.file {
-          width: 11px;
-          height: 13px;
-          border: 1.4px solid var(--muted);
-          border-radius: 2px;
-        }
-
-        .ico.link { width: 11px; height: 13px; border: 1.4px dashed var(--accent); border-radius: 2px; }
+        .ico.link { color: var(--accent); }
+        .ico.link svg { width: 14px; height: 16px; }
 
         .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
         .row.dir .name { color: var(--folder); font-weight: 600; }
