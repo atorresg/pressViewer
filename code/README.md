@@ -9,28 +9,21 @@ is inside a `.zip`, `.rar`, `.7z`, `.tar.gz`… without opening or extracting it
 - **Finder thumbnails** (thumbnail extension): a header with the format, file count and total size,
   plus a summary of the tree. dotViewer-style, with light/dark themes.
 - **Quick Look preview**: the full folder tree, sizes, dates, padlocks on encrypted entries, search
-  by name, expand/collapse all, and copy the listing. A **LIST / GRID** switch in the header turns
-  the preview into a folder browser: the grid shows only the contents of the current folder (folders
-  to open, files with thumbnails) with breadcrumbs to go back up.
-- **Sort by column**: click **Name**, **Size** or **Date** in the header of the list (or the small
-  *Sort by* control in the grid) to order every folder; click again to reverse. Folders always stay
-  on top, entries without a date go last, and the order chosen stays for the rest of the Quick Look
-  session.
-- **Peek**: click a text or image file inside the archive to see its contents without extracting it,
-  and move between the files of the same folder with the previous/next arrows (disabled on the first
-  and last file).
-- **Extract a single entry**: the icon next to the eye extracts just that file or folder next to the
-  archive, never overwriting an existing item (a numeric suffix is added instead). The preview panel
-  has the same action next to the navigation arrows.
+  by name and expand/collapse all. The preview only reads the archive headers: no file content is
+  ever loaded into the page, so archives full of photos stay cheap.
+- **Sort by column**: click **Name**, **Size** or **Date** in the header of the list to order every
+  folder; click again to reverse. Folders always stay on top, entries without a date go last, and
+  the order chosen stays for the rest of the Quick Look session.
+- **Extract a single entry**: the download icon on a row extracts just that file or folder next to
+  the archive, never overwriting an existing item (a numeric suffix is added instead).
 - **Two engines**:
   - The system `libarchive` (fast, no subprocess) for most formats.
   - `7zz` (official 7-Zip) as a **fallback over XPC** when libarchive cannot list the archive
     (for example 7z with encrypted headers, or multi-volume archives).
 - **Encrypted archives**: the preview lists the entries with padlocks; clicking one opens a small
   password dialog (Quick Look itself cannot receive keystrokes — Finder claims them for type-select)
-  and, once unlocked, that entry opens immediately.
-- **Settings app**: theme, default view (list or grid), header, columns, entry limits, peek and the
-  fallback engine.
+  and, once unlocked, that entry can be extracted.
+- **Settings app**: theme, header, columns, entry limits and the fallback engine.
 
 ## Encrypted archives
 
@@ -40,11 +33,7 @@ asked automatically: browsing past encrypted archives never interrupts you.
 - The preview lists the entries with padlocks. Clicking a locked entry (or the **Unlock…** button in
   the header) opens a small password dialog owned by pressViewer; typing works there.
 - A wrong password brings the dialog back with a message and the listing stays locked.
-- Once unlocked, encrypted entries lose their padlock, the folders you had expanded stay open, and
-  the entry you clicked opens right away — no second click on the same file.
-- The clicked entry is read on demand, so it is always available even in archives with thousands of
-  entries (inline payloads are capped by a global budget). Any other file is read the same way when
-  you click it or navigate to it with the arrows.
+- Once unlocked, encrypted entries lose their padlock and the folders you had expanded stay open.
 - Archives whose headers are encrypted (no names visible) show a card with the same **Unlock…**
   button.
 - The password is only used to read that archive; nothing is stored.
@@ -102,11 +91,10 @@ in Finder: *View → View Options → Show icon previews*.
 
 - Select an archive in Finder and press the **space bar**.
 - In the preview: the search button filters by name, another button expands/collapses everything,
-  another copies the listing, and clicking a row with the eye icon shows that file without
-  extracting it. Clicking a column header sorts by name, size or date.
-- The `pressViewer` app (in Applications) configures the theme, the default view every preview
-  opens with (list or grid), columns, limits and the fallback engine. Every file starts with that
-  view; the LIST / GRID switch in the preview only changes the file currently open.
+  and the download icon on a row extracts that file or folder next to the archive. Clicking a
+  column header sorts by name, size or date.
+- The `pressViewer` app (in Applications) configures the theme, the header, the columns, the limits
+  and the fallback engine.
 
 ## Architecture
 
@@ -138,7 +126,8 @@ crashes and the preview stays blank.
 ### Engines
 
 1. `LibArchiveEngine` reads the headers with the libarchive that ships with macOS (3.7.4) in a
-   single pass, and while doing so stores the contents of small text and image entries for peek.
+   single pass. Entry payloads are never read while listing; the only bytes read are one byte of
+   the first encrypted entry, to tell a wrong password from a right one.
 2. If that fails, `ArchiveReader` asks the XPC service for a listing; the service runs
    `7zz l -slt` and parses it (`SevenZipEngine`). For `tar.gz` and friends it uses a two-stage
    pipeline (`7zz x -so` → `7zz l -si -ttar -slt`).
@@ -201,7 +190,7 @@ dedicated `homebrew-pressviewer` repository if you prefer the shorter
 .build/Build/Products/Release/pvctl engines
 .build/Build/Products/Release/pvctl list archive.zip [--password <pw>]
 .build/Build/Products/Release/pvctl list7z archive.zip [--password <pw>]   # force the 7zz engine
-.build/Build/Products/Release/pvctl html archive.zip /tmp/out.html [--password <pw>] [--open <entry>]
+.build/Build/Products/Release/pvctl html archive.zip /tmp/out.html [--password <pw>]
 
 # extension logs
 /usr/bin/log show --predicate 'subsystem == "com.alex.pressViewer"' --info --last 5m
@@ -215,8 +204,6 @@ on archives on macOS 27; that is a bug in the tool, not in the extension).
 
 ## Known limitations
 
-- **Peek with 7zz**: when the listing comes from the fallback engine (for example a 7z with
-  encrypted headers), peek is not available — only the listing is.
 - **Thumbnails without fallback**: thumbnails only use libarchive so they stay instant; if
   libarchive cannot open the archive, Finder shows the default icon.
 - **Settings**: if the containers cannot be written, the extensions fall back to their defaults

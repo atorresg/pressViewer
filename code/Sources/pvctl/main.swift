@@ -5,28 +5,15 @@ import Foundation
 ///
 ///   pvctl list <archive> [--password <pw>]
 ///   pvctl list7z <archive> [--password <pw>]   force the 7zz engine (no XPC, no libarchive)
-///   pvctl html <archive> <out.html> [--password <pw>] [--open <entry>] [--ensure <entry>] [--expand a,b] [--collapsed] [--view list|grid] [--grid-path <carpeta>] [--sort name|size|date] [--desc]
+///   pvctl html <archive> <out.html> [--password <pw>] [--expand a,b] [--collapsed] [--sort name|size|date] [--desc]
 ///   pvctl engines
 
 var arguments = CommandLine.arguments
 
-// Optional --password <value> and --open <entry path> anywhere in the arguments.
+// Optional --password <value> anywhere in the arguments.
 var password: String?
 if let index = arguments.firstIndex(of: "--password"), index + 1 < arguments.count {
     password = arguments[index + 1]
-    arguments.removeSubrange(index...(index + 1))
-}
-
-var autoPeekPath: String?
-if let index = arguments.firstIndex(of: "--open"), index + 1 < arguments.count {
-    autoPeekPath = arguments[index + 1]
-    arguments.removeSubrange(index...(index + 1))
-}
-
-// --ensure <entry> reads that entry on demand (what the preview does after unlocking).
-var ensurePeekPath: String?
-if let index = arguments.firstIndex(of: "--ensure"), index + 1 < arguments.count {
-    ensurePeekPath = arguments[index + 1]
     arguments.removeSubrange(index...(index + 1))
 }
 
@@ -43,13 +30,6 @@ if let index = arguments.firstIndex(of: "--collapsed") {
     arguments.remove(at: index)
 }
 
-// --view list|grid picks the preview layout; without it the configured default view is used.
-var explicitViewMode: PreviewHTMLBuilder.ViewMode?
-if let index = arguments.firstIndex(of: "--view"), index + 1 < arguments.count {
-    explicitViewMode = PreviewHTMLBuilder.ViewMode(rawValue: arguments[index + 1]) ?? .list
-    arguments.removeSubrange(index...(index + 1))
-}
-
 // --sort name|size|date orders the rows; --desc reverses the direction.
 var sort = ArchiveSort.default
 if let index = arguments.firstIndex(of: "--sort"), index + 1 < arguments.count {
@@ -59,13 +39,6 @@ if let index = arguments.firstIndex(of: "--sort"), index + 1 < arguments.count {
 if let index = arguments.firstIndex(of: "--desc") {
     sort.ascending = false
     arguments.remove(at: index)
-}
-
-// --grid-path <folder> opens the grid view inside that folder.
-var gridPath = ""
-if let index = arguments.firstIndex(of: "--grid-path"), index + 1 < arguments.count {
-    gridPath = arguments[index + 1]
-    arguments.removeSubrange(index...(index + 1))
 }
 
 // --force-7z skips libarchive (debugging the fallback engine).
@@ -87,14 +60,11 @@ if forceCollapsed {
         showSizes: settings.showSizes,
         showDates: settings.showDates,
         maxEntries: settings.maxEntries,
-        peekEnabled: settings.peekEnabled,
         sevenZipFallbackEnabled: settings.sevenZipFallbackEnabled,
         thumbnailRows: settings.thumbnailRows,
-        defaultView: settings.defaultView,
         expandFoldersByDefault: false
     )
 }
-var viewMode = explicitViewMode ?? PreviewHTMLBuilder.ViewMode(rawValue: settings.defaultView) ?? .list
 let command = arguments[1]
 
 // Testing overrides: PV_THEME=githubDark PV_DARK=1 pvctl html …
@@ -105,17 +75,15 @@ if let theme = ProcessInfo.processInfo.environment["PV_THEME"] {
         showSizes: settings.showSizes,
         showDates: settings.showDates,
         maxEntries: settings.maxEntries,
-        peekEnabled: settings.peekEnabled,
         sevenZipFallbackEnabled: settings.sevenZipFallbackEnabled,
         thumbnailRows: settings.thumbnailRows,
-        defaultView: settings.defaultView,
         expandFoldersByDefault: settings.expandFoldersByDefault
     )
 }
 let forcedDark = ProcessInfo.processInfo.environment["PV_DARK"].map { $0 == "1" }
 
 func runList(_ url: URL) async -> ArchiveListing? {
-    switch await ArchiveReader.list(url: url, settings: settings, password: password, ensurePeekPath: ensurePeekPath) {
+    switch await ArchiveReader.list(url: url, settings: settings, password: password) {
     case .success(let listing): return listing
     case .failure(let error):
         FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
@@ -185,23 +153,6 @@ case "extract":
         }
     }
 
-case "thumbs":
-    guard arguments.count >= 4 else { exit(2) }
-    let url = URL(fileURLWithPath: arguments[2])
-    let out = URL(fileURLWithPath: arguments[3])
-    let listing = try? SevenZipEngine.list(path: url.path, password: password, maxEntries: settings.maxEntries)
-    let paths = (listing?.visibleEntries ?? [])
-        .filter { !$0.isDirectory && ArchiveFormat.imageMimeType(for: $0.fileExtension) != nil }
-        .map(\.path)
-    print("imágenes en el archivo: \(paths.count)")
-    let thumbnails = ThumbnailCollector.collect(url: url, paths: paths, password: password)
-    print("miniaturas generadas: \(thumbnails.count)")
-    try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-    for (path, data) in thumbnails {
-        let name = (path as NSString).lastPathComponent
-        try? data.write(to: out.appendingPathComponent(name + ".jpg"))
-    }
-
 case "html":
     guard arguments.count >= 4 else { exit(2) }
     let url = URL(fileURLWithPath: arguments[2])
@@ -213,10 +164,7 @@ case "html":
         url: url,
         settings: settings,
         palette: palette,
-        autoPeekPath: autoPeekPath,
         restoreOpenPaths: restoreOpenPaths,
-        viewMode: viewMode,
-        gridPath: gridPath,
         sort: sort
     )
     try? result.html.write(to: out, atomically: true, encoding: .utf8)

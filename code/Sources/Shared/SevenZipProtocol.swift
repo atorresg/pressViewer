@@ -4,7 +4,6 @@ import Foundation
 /// The service lives inside the host app (`Contents/XPCServices/SevenZipXPC.xpc`).
 @objc protocol SevenZipServiceProtocol {
     func list(path: String, password: String?, maxEntries: Int, reply: @escaping (NSData?, NSError?) -> Void)
-    func read(path: String, entry: String, password: String?, maxBytes: Int, reply: @escaping (NSData?, NSError?) -> Void)
     func status(reply: @escaping (NSData?, NSError?) -> Void)
     func extract(
         path: String,
@@ -140,40 +139,6 @@ final class SevenZipClient: @unchecked Sendable {
                     self.logger.error("XPC 7zz timed out (\(Int(timeout))s)")
                     continuation.resume(returning: .failure(ArchiveError.engineUnavailable("7zz")))
                 }
-            }
-        }
-    }
-
-    func read(
-        path: String,
-        entry: String,
-        password: String?,
-        maxBytes: Int,
-        timeout: TimeInterval = 10
-    ) async -> Result<Data, Error> {
-        await withCheckedContinuation { continuation in
-            let state = CallbackState()
-            let proxy = makeConnection().remoteObjectProxyWithErrorHandler { _ in
-                state.finish { continuation.resume(returning: .failure(ArchiveError.engineUnavailable("7zz"))) }
-            } as? SevenZipServiceProtocol
-
-            guard let proxy else {
-                state.finish { continuation.resume(returning: .failure(ArchiveError.engineUnavailable("7zz"))) }
-                return
-            }
-
-            proxy.read(path: path, entry: entry, password: password, maxBytes: maxBytes) { data, error in
-                state.finish {
-                    guard error == nil, let data = data as Data?, !data.isEmpty else {
-                        continuation.resume(returning: .failure(ArchiveError.cannotOpen("could not read the entry")))
-                        return
-                    }
-                    continuation.resume(returning: .success(data))
-                }
-            }
-
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                state.finish { continuation.resume(returning: .failure(ArchiveError.engineUnavailable("7zz"))) }
             }
         }
     }

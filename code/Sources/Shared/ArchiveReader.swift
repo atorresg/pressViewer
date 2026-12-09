@@ -8,74 +8,22 @@ enum ArchiveReader {
         url: URL,
         settings: SharedSettings.Snapshot,
         password: String? = nil,
-        loadPeek: Bool = true,
-        allowFallback: Bool = true,
-        ensurePeekPath: String? = nil
+        allowFallback: Bool = true
     ) async -> Result<ArchiveListing, Error> {
         guard isSupported(url) else { return .failure(ArchiveError.notAnArchive) }
-
-        let result = await listArchive(url: url, settings: settings, password: password, loadPeek: loadPeek, allowFallback: allowFallback)
-        guard case .success(var listing) = result else { return result }
-        if let path = ensurePeekPath, !path.isEmpty {
-            listing = await withPeek(listing, url: url, password: password, path: path)
-        }
-        return .success(listing)
-    }
-
-    /// Reads one entry on demand. Big archives hit the inline payload budget long before the last
-    /// entry, so the entry the user actually clicked is fetched explicitly.
-    private static func withPeek(
-        _ listing: ArchiveListing,
-        url: URL,
-        password: String?,
-        path: String
-    ) async -> ArchiveListing {
-        guard listing.peek[path] == nil,
-              let entry = listing.entries.first(where: { $0.path == path }),
-              !entry.isDirectory
-        else { return listing }
-
-        let maxBytes = PeekBuilder.maxBytes(for: path)
-        let data: Data?
-        switch listing.engine {
-        case .libarchive:
-            data = try? LibArchiveEngine().read(url: url, entryPath: path, maxBytes: maxBytes, password: password)
-        case .sevenZip:
-            if case .success(let bytes) = await SevenZipClient.shared.read(
-                path: url.path,
-                entry: path,
-                password: password,
-                maxBytes: maxBytes
-            ) {
-                data = bytes
-            } else {
-                data = nil
-            }
-        }
-
-        guard let data, let payload = PeekBuilder.payload(from: data, path: path, truncated: data.count >= maxBytes) else {
-            return listing
-        }
-
-        var updated = listing
-        updated.peek[path] = payload
-        return updated
+        return await listArchive(url: url, settings: settings, password: password, allowFallback: allowFallback)
     }
 
     private static func listArchive(
         url: URL,
         settings: SharedSettings.Snapshot,
         password: String?,
-        loadPeek: Bool,
         allowFallback: Bool
     ) async -> Result<ArchiveListing, Error> {
 
         var libarchiveError: Error?
         do {
-            let options = LibArchiveEngine.Options(
-                maxEntries: settings.maxEntries,
-                loadPeek: loadPeek && settings.peekEnabled
-            )
+            let options = LibArchiveEngine.Options(maxEntries: settings.maxEntries)
             let listing = try LibArchiveEngine().list(url: url, options: options, password: password)
             if !listing.entries.isEmpty {
                 return .success(listing)
@@ -94,9 +42,6 @@ enum ArchiveReader {
         case .success(var listing):
             listing.unlocked = password != nil
             listing.notes.insert("Listed with 7zz (libarchive could not open it)", at: 0)
-            if settings.peekEnabled, loadPeek {
-                listing.notes.append("Peek is not available when the listing comes from 7zz.")
-            }
             return .success(listing)
         case .failure(let error):
             // A password verdict from 7zz is more specific than libarchive's generic failure.

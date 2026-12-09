@@ -38,17 +38,6 @@ final class SevenZipService: NSObject, NSXPCListenerDelegate, SevenZipServicePro
         respond(payload, to: reply)
     }
 
-    func read(path: String, entry: String, password: String?, maxBytes: Int, reply: @escaping (NSData?, NSError?) -> Void) {
-        do {
-            let data = try SevenZipEngine.read(path: path, entry: entry, password: password, maxBytes: maxBytes)
-            reply(data as NSData, nil)
-        } catch {
-            reply(nil, NSError(domain: "com.alex.pressViewer.SevenZipXPC", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: error.localizedDescription
-            ]))
-        }
-    }
-
     func extract(
         path: String,
         entry: String,

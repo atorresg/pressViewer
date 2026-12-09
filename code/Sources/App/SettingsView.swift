@@ -34,11 +34,6 @@ struct SettingsView: View {
                         Text(theme.title).tag(theme.id)
                     }
                 }
-                Picker("Default view", selection: $model.defaultView) {
-                    Text("List").tag("list")
-                    Text("Grid").tag("grid")
-                }
-                .pickerStyle(.segmented)
                 Toggle("Expand folders by default", isOn: $model.expandFoldersByDefault)
                 Toggle("Show header", isOn: $model.showHeader)
                 Toggle("Show sizes", isOn: $model.showSizes)
@@ -53,11 +48,10 @@ struct SettingsView: View {
                     step: 1_000
                 )
                 Stepper(
-                    "Rows in the thumbnail: \(model.thumbnailRows)",
+                    "Rows in the Finder thumbnail: \(model.thumbnailRows)",
                     value: $model.thumbnailRows,
                     in: 4...40
                 )
-                Toggle("Peek inside files without extracting (text and images)", isOn: $model.peekEnabled)
             }
 
             Section("Engine") {

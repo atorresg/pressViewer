@@ -247,52 +247,8 @@ struct SevenZipEngine {
             archiveSize: archiveSize,
             headersEncrypted: false,
             notes: parsed.notes,
-            peek: [:],
             unlocked: password != nil
         )
-    }
-
-    // MARK: - Single entry payload
-
-    static func read(path: String, entry: String, password: String?, maxBytes: Int) throws -> Data {
-        guard let executable = locateExecutable() else {
-            throw ArchiveError.engineUnavailable("7zz")
-        }
-
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = ["x", "-so", passwordArgument(password), "--", path, entry]
-        var environment = ProcessInfo.processInfo.environment
-        environment["LANG"] = "en_US.UTF-8"
-        environment["LC_ALL"] = "en_US.UTF-8"
-        process.environment = environment
-        process.standardInput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-
-        do {
-            try process.run()
-        } catch {
-            throw ArchiveError.engineUnavailable("7zz: \(error.localizedDescription)")
-        }
-
-        var data = Data()
-        let handle = pipe.fileHandleForReading
-        while data.count <= maxBytes {
-            let chunk = handle.availableData
-            if chunk.isEmpty { break }
-            data.append(chunk)
-        }
-        if data.count > maxBytes { data = data.prefix(maxBytes) }
-        process.terminate()
-        process.waitUntilExit()
-
-        guard !data.isEmpty else {
-            throw ArchiveError.cannotOpen("could not read the entry")
-        }
-        return data
     }
 
     // MARK: - Extraction

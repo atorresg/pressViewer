@@ -1,16 +1,11 @@
 import Foundation
 
-/// Reads archive headers (and optionally small entry payloads) with the libarchive that ships
-/// with macOS. No subprocess, no third-party framework.
+/// Reads archive headers with the libarchive that ships with macOS. No subprocess, no third-party
+/// framework. Entry payloads are never read into memory while listing: the preview only needs the
+/// names, sizes and dates, which is what keeps archives full of photos cheap.
 struct LibArchiveEngine {
     struct Options {
         var maxEntries: Int = 20_000
-        var loadPeek: Bool = true
-        var maxPeekTextBytes: Int = 64 * 1024
-        var maxPeekImageBytes: Int = 1_500_000
-        var maxPeekTotalBytes: Int = 6_000_000
-
-        static let headersOnly = Options(loadPeek: false)
     }
 
     private let logger = PVLog.logger("LibArchive")
@@ -22,8 +17,6 @@ struct LibArchiveEngine {
         defer { archive_read_free(archive) }
 
         var entries: [ArchiveEntry] = []
-        var peek: [String: PeekPayload] = [:]
-        var peekBudget = options.maxPeekTotalBytes
         var truncated = false
         var entryPtr: OpaquePointer?
         var readFailed = false
@@ -81,12 +74,8 @@ struct LibArchiveEngine {
                 encryptedEntriesSeen += 1
             }
 
-            if options.loadPeek, !isDirectory, !isSymlink, canRead, peekBudget > 0,
-               let payload = readPeek(archive: archive, entry: entry, options: options, budget: &peekBudget, failed: &readFailed) {
-                peek[entry.path] = payload
-                if encrypted { encryptedEntriesRead += 1 }
-            } else if canRead, !isDirectory, !isSymlink, encrypted, password != nil, !verifiedPassword {
-                // Not peekable, but we still need to know whether the password works.
+            if canRead, !isDirectory, !isSymlink, encrypted, password != nil, !verifiedPassword {
+                // Nothing is inlined, but we still need to know whether the password works.
                 let (_, _, failed) = readData(archive: archive, maxBytes: 1)
                 if failed { readFailed = true } else { encryptedEntriesRead += 1 }
                 verifiedPassword = true
@@ -118,73 +107,8 @@ struct LibArchiveEngine {
             archiveSize: archiveSize,
             headersEncrypted: archive_read_has_encrypted_entries(archive) == 1 && entries.isEmpty,
             notes: [],
-            peek: peek,
             unlocked: password != nil && !passwordFailed
         )
-    }
-
-    // MARK: - Single entry payload
-
-    func read(url: URL, entryPath: String, maxBytes: Int, password: String? = nil) throws -> Data {
-        let archive = try open(url, password: password)
-        defer { archive_read_free(archive) }
-
-        var entryPtr: OpaquePointer?
-        while true {
-            let status = archive_read_next_header(archive, &entryPtr)
-            if status == ARCHIVE_EOF { break }
-            if status != ARCHIVE_OK && status != ARCHIVE_WARN {
-                throw ArchiveError.cannotOpen(errorString(archive) ?? "code \(status)")
-            }
-            guard let raw = entryPtr else { break }
-            guard let path = normalizedPath(raw) else {
-                archive_read_data_skip(archive)
-                continue
-            }
-            if path == entryPath {
-                let (data, _, failed) = readData(archive: archive, maxBytes: maxBytes)
-                if failed { throw ArchiveError.wrongPassword }
-                return data
-            }
-            archive_read_data_skip(archive)
-        }
-        throw ArchiveError.cannotOpen("the entry does not exist in the archive")
-    }
-
-    /// Hands every requested entry to `handler` as it is read, so the caller can reduce it to
-    /// something small and let the raw bytes go. Holding them all at once is what used to blow up
-    /// memory on archives full of photos.
-    func forEachEntry(
-        url: URL,
-        paths: Set<String>,
-        password: String? = nil,
-        maxBytesPerEntry: Int = 12 * 1024 * 1024,
-        handler: (String, Data) -> Void
-    ) throws {
-        guard !paths.isEmpty else { return }
-
-        let archive = try open(url, password: password)
-        defer { archive_read_free(archive) }
-
-        var seen = 0
-        var entryPtr: OpaquePointer?
-
-        while true {
-            let status = archive_read_next_header(archive, &entryPtr)
-            if status == ARCHIVE_EOF { break }
-            if status != ARCHIVE_OK && status != ARCHIVE_WARN { break }
-            guard let raw = entryPtr else { break }
-            guard let path = normalizedPath(raw), paths.contains(path) else {
-                archive_read_data_skip(archive)
-                continue
-            }
-            let (data, _, failed) = readData(archive: archive, maxBytes: maxBytesPerEntry)
-            if !failed, !data.isEmpty {
-                handler(path, data)
-                seen += 1
-            }
-            if seen == paths.count { break }
-        }
     }
 
     /// Extracts one entry (a file, or a whole folder) into `destination`.
@@ -383,39 +307,6 @@ struct LibArchiveEngine {
             }
         }
         return (buffer, truncated, failed)
-    }
-
-    /// Reads the inline payload for an entry. `failed` tells the caller the data could not be
-    /// decrypted, which is how a wrong password is detected.
-    private func readPeek(
-        archive: OpaquePointer,
-        entry: ArchiveEntry,
-        options: Options,
-        budget: inout Int,
-        failed: inout Bool
-    ) -> PeekPayload? {
-        let ext = entry.fileExtension
-        let isText = ArchiveFormat.isTextLike(path: entry.path)
-        let imageMime = ArchiveFormat.imageMimeType(for: ext)
-
-        if isText, entry.size > 0, entry.size <= options.maxPeekTextBytes * 4 {
-            let (data, truncated, readFailed) = readData(archive: archive, maxBytes: options.maxPeekTextBytes)
-            if readFailed { failed = true }
-            guard !data.isEmpty else { return nil }
-            budget -= data.count
-            let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
-            return PeekPayload(kind: .text, text: text, base64: nil, mimeType: "text/plain", truncated: truncated)
-        }
-
-        if let imageMime, entry.size > 0, entry.size <= options.maxPeekImageBytes {
-            let (data, truncated, readFailed) = readData(archive: archive, maxBytes: options.maxPeekImageBytes)
-            if readFailed { failed = true }
-            guard !data.isEmpty else { return nil }
-            budget -= data.count
-            return PeekPayload(kind: .image, text: nil, base64: data.base64EncodedString(), mimeType: imageMime, truncated: truncated)
-        }
-
-        return nil
     }
 
     private func formatLabel(archive: OpaquePointer, url: URL) -> String {

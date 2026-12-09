@@ -7,18 +7,11 @@ struct SettingsValues: Codable, Equatable {
     var showSizes: Bool
     var showDates: Bool
     var maxEntries: Int
-    var peekEnabled: Bool
     var sevenZipFallbackEnabled: Bool
     var thumbnailRows: Int
-    /// View every preview opens with: one of `SettingsValues.viewModes`.
-    var defaultView: String
     /// Whether the folders of the list view start expanded. When false every folder starts
     /// collapsed and only the root level is visible until the user opens one.
     var expandFoldersByDefault: Bool
-
-    /// Views the preview can open with. Kept here (and not in `PreviewHTMLBuilder`) because the
-    /// settings app does not compile the HTML builder.
-    static let viewModes = ["list", "grid"]
 
     static let defaults = SettingsValues(
         theme: "auto",
@@ -26,10 +19,8 @@ struct SettingsValues: Codable, Equatable {
         showSizes: true,
         showDates: true,
         maxEntries: 20_000,
-        peekEnabled: true,
         sevenZipFallbackEnabled: true,
         thumbnailRows: 12,
-        defaultView: "list",
         expandFoldersByDefault: true
     )
 }
@@ -37,12 +28,13 @@ struct SettingsValues: Codable, Equatable {
 extension SettingsValues {
     private enum DecodingKeys: String, CodingKey {
         case theme, showHeader, showSizes, showDates, maxEntries
-        case peekEnabled, sevenZipFallbackEnabled, thumbnailRows, defaultView
+        case sevenZipFallbackEnabled, thumbnailRows
         case expandFoldersByDefault
     }
 
-    /// Mirrors written before `defaultView` or `expandFoldersByDefault` existed must keep the rest
-    /// of the user's settings, so those keys are optional instead of failing the whole decode.
+    /// Mirrors written before `expandFoldersByDefault` existed must keep the rest of the user's
+    /// settings, so that key is optional instead of failing the whole decode. Keys of features that
+    /// were removed later (peek, grid view) are simply ignored.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DecodingKeys.self)
         theme = try container.decode(String.self, forKey: .theme)
@@ -50,11 +42,8 @@ extension SettingsValues {
         showSizes = try container.decode(Bool.self, forKey: .showSizes)
         showDates = try container.decode(Bool.self, forKey: .showDates)
         maxEntries = try container.decode(Int.self, forKey: .maxEntries)
-        peekEnabled = try container.decode(Bool.self, forKey: .peekEnabled)
         sevenZipFallbackEnabled = try container.decode(Bool.self, forKey: .sevenZipFallbackEnabled)
         thumbnailRows = try container.decode(Int.self, forKey: .thumbnailRows)
-        defaultView = try container.decodeIfPresent(String.self, forKey: .defaultView)
-            ?? SettingsValues.defaults.defaultView
         expandFoldersByDefault = try container.decodeIfPresent(Bool.self, forKey: .expandFoldersByDefault)
             ?? SettingsValues.defaults.expandFoldersByDefault
     }
@@ -156,11 +145,6 @@ final class SharedSettings {
         set { values.maxEntries = min(max(newValue, 100), 200_000); persist() }
     }
 
-    var peekEnabled: Bool {
-        get { values.peekEnabled }
-        set { values.peekEnabled = newValue; persist() }
-    }
-
     var sevenZipFallbackEnabled: Bool {
         get { values.sevenZipFallbackEnabled }
         set { values.sevenZipFallbackEnabled = newValue; persist() }
@@ -169,15 +153,6 @@ final class SharedSettings {
     var thumbnailRows: Int {
         get { min(max(values.thumbnailRows, 4), 40) }
         set { values.thumbnailRows = min(max(newValue, 4), 40); persist() }
-    }
-
-    /// View every preview opens with ("list" or "grid"); anything else falls back to the list.
-    var defaultView: String {
-        get { SettingsValues.viewModes.contains(values.defaultView) ? values.defaultView : SettingsValues.defaults.defaultView }
-        set {
-            values.defaultView = SettingsValues.viewModes.contains(newValue) ? newValue : SettingsValues.defaults.defaultView
-            persist()
-        }
     }
 
     var expandFoldersByDefault: Bool {
@@ -192,10 +167,8 @@ final class SharedSettings {
         let showSizes: Bool
         let showDates: Bool
         let maxEntries: Int
-        let peekEnabled: Bool
         let sevenZipFallbackEnabled: Bool
         let thumbnailRows: Int
-        let defaultView: String
         let expandFoldersByDefault: Bool
 
         /// - Parameter refresh: re-read the mirror first; extensions pass `true` on every request.
@@ -207,10 +180,8 @@ final class SharedSettings {
                 showSizes: settings.showSizes,
                 showDates: settings.showDates,
                 maxEntries: settings.maxEntries,
-                peekEnabled: settings.peekEnabled,
                 sevenZipFallbackEnabled: settings.sevenZipFallbackEnabled,
                 thumbnailRows: settings.thumbnailRows,
-                defaultView: settings.defaultView,
                 expandFoldersByDefault: settings.expandFoldersByDefault
             )
         }
@@ -287,11 +258,9 @@ final class SharedSettings {
         values.showDates = defaults.bool(forKey: "pv.showDates")
         let maxEntries = defaults.integer(forKey: "pv.maxEntries")
         if maxEntries > 0 { values.maxEntries = maxEntries }
-        values.peekEnabled = defaults.bool(forKey: "pv.peekEnabled")
         values.sevenZipFallbackEnabled = defaults.bool(forKey: "pv.sevenZipFallback")
         let rows = defaults.integer(forKey: "pv.thumbnailRows")
         if rows > 0 { values.thumbnailRows = rows }
-        values.defaultView = defaults.string(forKey: "pv.defaultView") ?? values.defaultView
         values.expandFoldersByDefault = defaults.object(forKey: "pv.expandFoldersByDefault") as? Bool
             ?? values.expandFoldersByDefault
         return values
@@ -303,10 +272,8 @@ final class SharedSettings {
         defaults.set(values.showSizes, forKey: "pv.showSizes")
         defaults.set(values.showDates, forKey: "pv.showDates")
         defaults.set(values.maxEntries, forKey: "pv.maxEntries")
-        defaults.set(values.peekEnabled, forKey: "pv.peekEnabled")
         defaults.set(values.sevenZipFallbackEnabled, forKey: "pv.sevenZipFallback")
         defaults.set(values.thumbnailRows, forKey: "pv.thumbnailRows")
-        defaults.set(values.defaultView, forKey: "pv.defaultView")
         defaults.set(values.expandFoldersByDefault, forKey: "pv.expandFoldersByDefault")
     }
 }

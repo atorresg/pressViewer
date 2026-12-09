@@ -15,7 +15,7 @@ final class ThumbnailProvider: QLThumbnailProvider {
         let palette = ThemePalette.palette(for: settings.theme, systemIsDark: SystemAppearance.isDark())
 
         Task {
-            switch await ArchiveReader.list(url: url, settings: settings, loadPeek: false, allowFallback: false) {
+            switch await ArchiveReader.list(url: url, settings: settings, allowFallback: false) {
             case .success(let listing):
                 let input = ArchiveThumbnailRenderer.makeInput(
                     listing: listing,

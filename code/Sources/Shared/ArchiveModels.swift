@@ -36,20 +36,6 @@ struct ArchiveEntry: Codable, Sendable, Hashable {
     }
 }
 
-/// Inline content for the "peek" panel of a single entry.
-struct PeekPayload: Codable, Sendable {
-    enum Kind: String, Codable, Sendable {
-        case text
-        case image
-    }
-
-    var kind: Kind
-    var text: String?
-    var base64: String?
-    var mimeType: String?
-    var truncated: Bool
-}
-
 struct ArchiveListing: Codable, Sendable {
     var format: String
     var engine: ArchiveEngineKind
@@ -58,7 +44,6 @@ struct ArchiveListing: Codable, Sendable {
     var archiveSize: Int64
     var headersEncrypted: Bool
     var notes: [String]
-    var peek: [String: PeekPayload]
     /// True when the listing was produced with a password, so entries are readable.
     var unlocked: Bool
 
@@ -70,7 +55,6 @@ struct ArchiveListing: Codable, Sendable {
         archiveSize: Int64 = 0,
         headersEncrypted: Bool = false,
         notes: [String] = [],
-        peek: [String: PeekPayload] = [:],
         unlocked: Bool = false
     ) {
         self.format = format
@@ -80,7 +64,6 @@ struct ArchiveListing: Codable, Sendable {
         self.archiveSize = archiveSize
         self.headersEncrypted = headersEncrypted
         self.notes = notes
-        self.peek = peek
         self.unlocked = unlocked
     }
 
@@ -93,39 +76,6 @@ struct ArchiveListing: Codable, Sendable {
         return packed.isEmpty ? 0 : packed.reduce(0, +)
     }
     var hasEncryptedEntries: Bool { headersEncrypted || visibleEntries.contains { $0.isEncrypted } }
-}
-
-/// Builds the inline payload for the peek panel from raw entry bytes.
-enum PeekBuilder {
-    /// How much of an entry we are willing to inline.
-    static func maxBytes(for path: String) -> Int {
-        let ext = (path as NSString).pathExtension.lowercased()
-        return ArchiveFormat.imageMimeType(for: ext) != nil ? 3_000_000 : 256 * 1024
-    }
-
-    static func payload(from data: Data, path: String, truncated: Bool) -> PeekPayload? {
-        guard !data.isEmpty else { return nil }
-        let ext = (path as NSString).pathExtension.lowercased()
-
-        if let mimeType = ArchiveFormat.imageMimeType(for: ext) {
-            return PeekPayload(
-                kind: .image,
-                text: nil,
-                base64: data.base64EncodedString(),
-                mimeType: mimeType,
-                truncated: truncated
-            )
-        }
-
-        if ArchiveFormat.isTextLike(path: path) {
-            let text = String(data: data, encoding: .utf8)
-                ?? String(data: data, encoding: .isoLatin1)
-                ?? ""
-            return PeekPayload(kind: .text, text: text, base64: nil, mimeType: "text/plain", truncated: truncated)
-        }
-
-        return nil
-    }
 }
 
 enum ExtractionDestination {
@@ -198,42 +148,6 @@ enum ArchiveFormat {
         return ext.isEmpty ? "ARCHIVE" : ext.uppercased()
     }
 
-    static let textExtensions: Set<String> = [
-        "txt", "md", "markdown", "rst", "log", "csv", "tsv", "json", "jsonl", "ndjson", "yaml", "yml", "toml",
-        "ini", "cfg", "conf", "env", "properties", "plist", "xml", "html", "htm", "css", "scss", "less",
-        "js", "jsx", "ts", "tsx", "mjs", "cjs", "vue", "svelte", "py", "pyi", "rb", "php", "pl", "pm", "lua",
-        "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd", "swift", "m", "mm", "c", "h", "cc", "cpp", "hpp",
-        "cs", "java", "kt", "kts", "go", "rs", "dart", "sql", "graphql", "gql", "proto", "gradle", "cmake",
-        "mk", "make", "dockerfile", "gitignore", "editorconfig", "diff", "patch", "srt", "vtt", "tex", "bib",
-        "r", "jl", "hs", "ex", "exs", "erl", "clj", "cljs", "scala", "vb", "asm", "s", "f90", "f", "pas",
-        "ahk", "applescript", "scpt", "strings", "resx", "po", "pot", "lock", "sum", "mod"
-    ]
-
-    static func imageMimeType(for ext: String) -> String? {
-        switch ext {
-        case "png":          return "image/png"
-        case "jpg", "jpeg":  return "image/jpeg"
-        case "gif":          return "image/gif"
-        case "webp":         return "image/webp"
-        case "bmp":          return "image/bmp"
-        case "svg":          return "image/svg+xml"
-        case "heic":         return "image/heic"
-        case "heif":         return "image/heif"
-        case "tif", "tiff":  return "image/tiff"
-        case "ico":          return "image/x-icon"
-        default:             return nil
-        }
-    }
-
-    static func isTextLike(path: String) -> Bool {
-        let name = (path as NSString).lastPathComponent.lowercased()
-        if name.hasPrefix("readme") || name.hasPrefix("license") || name.hasPrefix("makefile") ||
-           name.hasPrefix("dockerfile") || name.hasPrefix("changelog") || name.hasPrefix("authors") {
-            return true
-        }
-        let ext = (path as NSString).pathExtension.lowercased()
-        return textExtensions.contains(ext)
-    }
 }
 
 // MARK: - Formatting
