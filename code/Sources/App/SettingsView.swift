@@ -16,8 +16,7 @@ struct SettingsView: View {
                 if !model.settingsMirrorWritable {
                     Text("""
                     Could not write \(model.settingsFilePath ?? "the settings file"), so the \
-                    extensions keep their default values. Install the app in a folder your user can \
-                    write to (for example ~/Applications).
+                    extensions keep their default values.
                     """)
                     .font(.footnote)
                     .foregroundStyle(.secondary)

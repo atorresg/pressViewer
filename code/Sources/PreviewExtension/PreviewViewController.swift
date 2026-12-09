@@ -23,7 +23,8 @@ private final class WeakScriptMessageDelegate: NSObject, WKScriptMessageHandler 
 /// password and re-render without closing the window.
 final class PreviewViewController: NSViewController, QLPreviewingController, WKScriptMessageHandler, WKNavigationDelegate {
     private let logger = PVLog.logger("Preview")
-    private let settings = SharedSettings.Snapshot.capture()
+    /// Re-read on every file: Quick Look keeps this process alive between previews.
+    private var settings = SharedSettings.Snapshot.capture()
     private lazy var palette = ThemePalette.palette(for: settings.theme, systemIsDark: SystemAppearance.isDark())
 
     private var webView: WKWebView!
@@ -102,9 +103,14 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         // process, so reusing a controller never adds a process.
         fileURL = url
         currentListing = nil
-        // Every file starts with the view chosen in the settings app, never with the view of the
-        // file previewed before.
+        // Pick up settings changed since the previous file, then start from the configured view:
+        // every file opens with it, never with the view of the file previewed before.
+        settings = SharedSettings.Snapshot.capture(refresh: true)
+        palette = ThemePalette.palette(for: settings.theme, systemIsDark: SystemAppearance.isDark())
         viewMode = PreviewHTMLBuilder.ViewMode(rawValue: settings.defaultView) ?? .list
+        let openedView = viewMode.rawValue
+        let configuredView = settings.defaultView
+        logger.info("Opens in \(openedView, privacy: .public) view (default \(configuredView, privacy: .public))")
         gridPath = ""
         currentPassword = nil
         currentEngine = .libarchive

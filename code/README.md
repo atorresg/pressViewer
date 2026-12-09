@@ -25,7 +25,8 @@ is inside a `.zip`, `.rar`, `.7z`, `.tar.gz`… without opening or extracting it
 - **Encrypted archives**: the preview lists the entries with padlocks; clicking one opens a small
   password dialog (Quick Look itself cannot receive keystrokes — Finder claims them for type-select)
   and, once unlocked, that entry opens immediately.
-- **Settings app**: theme, header, columns, entry limits, peek and the fallback engine.
+- **Settings app**: theme, default view (list or grid), header, columns, entry limits, peek and the
+  fallback engine.
 
 ## Encrypted archives
 
@@ -99,8 +100,9 @@ in Finder: *View → View Options → Show icon previews*.
 - In the preview: the search button filters by name, another button expands/collapses everything,
   another copies the listing, and clicking a row with the eye icon shows that file without
   extracting it.
-- The `pressViewer` app (in Applications) configures the theme, columns, limits and the fallback
-  engine.
+- The `pressViewer` app (in Applications) configures the theme, the default view every preview
+  opens with (list or grid), columns, limits and the fallback engine. Every file starts with that
+  view; the LIST / GRID switch in the preview only changes the file currently open.
 
 ## Architecture
 
@@ -139,10 +141,30 @@ crashes and the preview stays blank.
 
 ### Shared settings
 
-The app keeps its settings in `UserDefaults` and mirrors them to
-`pressViewer.app/Contents/Resources/pressviewer-settings.json`. The extensions read that file (an
-extension may read the bundle of the app that contains it), so this works with ad-hoc signing and
-needs neither an app group nor a provisioning profile.
+The app keeps its settings in `UserDefaults` and mirrors them into the **sandbox container** of each
+extension:
+
+```
+~/Library/Containers/com.alex.pressViewer.PreviewExtension/Data/Library/Application Support/pressViewer/pressviewer-settings.json
+~/Library/Containers/com.alex.pressViewer.ThumbnailExtension/Data/Library/Application Support/pressViewer/pressviewer-settings.json
+```
+
+That is the only place a sandboxed extension can read besides its own bundle: a sandboxed extension
+**cannot** read the bundle of the app that contains it (the read fails with `Operation not
+permitted`, and every setting silently falls back to its default). An app group would be the usual
+answer, but it needs a real team and a provisioning profile, and ad-hoc signing cannot use one. The
+host app is not sandboxed, so it can write into both containers.
+
+Consequences worth knowing:
+
+- Settings survive a reinstall: the mirrors live outside the app bundle, so `./build.sh` no longer
+  wipes them, and the app does not have to be opened again after installing.
+- Nothing is written inside the app bundle any more, so its code signature stays valid
+  (`codesign --verify --deep --strict`).
+- Quick Look keeps extension processes alive between previews, so both extensions re-read the mirror
+  on **every** request (`SharedSettings.Snapshot.capture(refresh: true)`). A change in the settings
+  app therefore applies to the next file previewed, not to the next process.
+- `pvctl` reads the preview extension's mirror, so the CLI renders what the preview would render.
 
 ## App icon
 
@@ -192,8 +214,8 @@ on archives on macOS 27; that is a bug in the tool, not in the extension).
   encrypted headers), peek is not available — only the listing is.
 - **Thumbnails without fallback**: thumbnails only use libarchive so they stay instant; if
   libarchive cannot open the archive, Finder shows the default icon.
-- **Settings**: if you install the app where your user cannot write, the settings file cannot be
-  updated and the extensions fall back to their defaults (the app tells you so).
+- **Settings**: if the containers cannot be written, the extensions fall back to their defaults
+  (the app tells you so).
 
 ## License
 

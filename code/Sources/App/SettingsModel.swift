@@ -72,8 +72,8 @@ final class SettingsModel: ObservableObject {
 }
 
 enum ExtensionStatus {
-    static let previewBundleID = "com.alex.pressViewer.PreviewExtension"
-    static let thumbnailBundleID = "com.alex.pressViewer.ThumbnailExtension"
+    static let previewBundleID = SharedSettings.previewExtensionBundleID
+    static let thumbnailBundleID = SharedSettings.thumbnailExtensionBundleID
 
     /// `pluginkit -m -i <id>` prints one line per match; a leading "+" means enabled.
     static func isEnabled(bundleID: String) -> Bool {

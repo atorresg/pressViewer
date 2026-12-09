@@ -55,33 +55,71 @@ extension SettingsValues {
 
 /// Settings shared between the host app and the Quick Look extensions.
 ///
-/// The host app keeps its own copy in `UserDefaults` and mirrors it to
-/// `pressViewer.app/Contents/Resources/pressviewer-settings.json`. The extensions read that file:
-/// app extensions may read the bundle of the app that contains them, which works with ad-hoc
-/// signing (an app group would need a real team and a provisioning profile).
+/// The host app keeps its own copy in `UserDefaults` and mirrors it into the **sandbox container**
+/// of each extension (`~/Library/Containers/<bundle id>/Data/Library/Application Support/pressViewer/`)
+/// because that is the only place a sandboxed extension is allowed to read besides its own bundle.
+/// An app group would be the usual answer, but it needs a real team and a provisioning profile,
+/// and ad-hoc signing cannot use one.
 final class SharedSettings {
     static let shared = SharedSettings()
     static let fileName = "pressviewer-settings.json"
+    /// Folder inside each extension container that holds the mirror.
+    private static let folderName = "Library/Application Support/pressViewer"
+
+    /// Extensions that read the mirror; the host app writes one copy into each of their containers.
+    static let previewExtensionBundleID = "com.alex.pressViewer.PreviewExtension"
+    static let thumbnailExtensionBundleID = "com.alex.pressViewer.ThumbnailExtension"
 
     private let isHostApp: Bool
     private let defaults = UserDefaults.standard
     private var values: SettingsValues
 
-    /// Where the extensions look for the mirrored settings.
-    private(set) var settingsFileURL: URL?
-    /// False when the last write failed (for example a read-only /Applications).
+    /// Files the host app writes: one per extension container.
+    private(set) var settingsFileURLs: [URL] = []
+    /// Files this process reads, in order: its own container (extensions), the preview extension's
+    /// container (command line tools, which run outside every sandbox), and the mirror older
+    /// versions wrote inside the app bundle.
+    private let readURLs: [URL]
+
+    /// Path shown in the settings window.
+    var settingsFileURL: URL? { settingsFileURLs.first }
+    /// False when the last write failed.
     private(set) var lastWriteSucceeded = true
 
     private init() {
         isHostApp = Bundle.main.bundleURL.pathExtension == "app"
-        settingsFileURL = Self.resolveSettingsFile()
+        let previewContainer = Self.containerFileURL(bundleID: Self.previewExtensionBundleID)
 
         if isHostApp {
+            settingsFileURLs = [
+                previewContainer,
+                Self.containerFileURL(bundleID: Self.thumbnailExtensionBundleID)
+            ]
+            readURLs = settingsFileURLs
             values = Self.load(from: defaults) ?? .defaults
             persist()  // make sure the mirror exists after a fresh install
         } else {
-            values = Self.load(from: settingsFileURL) ?? .defaults
+            let own = Self.ownContainerFileURL()
+            settingsFileURLs = [own]
+            readURLs = [own, previewContainer, Self.resolveBundleMirror()].compactMap { $0 }
+            values = Self.readMirror(from: readURLs) ?? .defaults
         }
+    }
+
+    /// First mirror that can be read and decoded.
+    private static func readMirror(from urls: [URL]) -> SettingsValues? {
+        for url in urls {
+            if let values = load(from: url) { return values }
+        }
+        return nil
+    }
+
+    /// Re-reads the mirror. Quick Look keeps extension processes alive between previews, so without
+    /// this a long-lived process would keep serving the settings of the first file it previewed.
+    /// Values are kept when no mirror can be read, so a transient failure never resets anything.
+    func reload() {
+        guard !isHostApp else { return }
+        if let fresh = Self.readMirror(from: readURLs) { values = fresh }
     }
 
     // MARK: - Values
@@ -147,8 +185,10 @@ final class SharedSettings {
         let thumbnailRows: Int
         let defaultView: String
 
-        static func capture(_ settings: SharedSettings = .shared) -> Snapshot {
-            Snapshot(
+        /// - Parameter refresh: re-read the mirror first; extensions pass `true` on every request.
+        static func capture(_ settings: SharedSettings = .shared, refresh: Bool = false) -> Snapshot {
+            if refresh { settings.reload() }
+            return Snapshot(
                 theme: settings.theme,
                 showHeader: settings.showHeader,
                 showSizes: settings.showSizes,
@@ -169,27 +209,46 @@ final class SharedSettings {
         guard isHostApp else { return }
         Self.store(values, in: defaults)
 
-        guard let url = settingsFileURL else {
+        guard !settingsFileURLs.isEmpty, let data = try? JSONEncoder().encode(values) else {
             lastWriteSucceeded = false
             return
         }
-        do {
-            // The app bundle may not have a Resources folder yet (Xcode only creates it when the
-            // target ships resources), so make sure it exists before writing the mirror.
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            let data = try JSONEncoder().encode(values)
-            try data.write(to: url, options: .atomic)
-            lastWriteSucceeded = true
-        } catch {
-            lastWriteSucceeded = false
+
+        var allSucceeded = true
+        for url in settingsFileURLs {
+            do {
+                // The container only exists once the extension has run at least once, so create it.
+                try FileManager.default.createDirectory(
+                    at: url.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try data.write(to: url, options: .atomic)
+            } catch {
+                allSucceeded = false
+            }
         }
+        lastWriteSucceeded = allSucceeded
     }
 
-    /// Walks up from the current bundle (app or .appex) to the containing .app.
-    private static func resolveSettingsFile() -> URL? {
+    /// Mirror inside the sandbox container of `bundleID`, as seen from outside the sandbox.
+    private static func containerFileURL(bundleID: String) -> URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Containers/\(bundleID)/Data", isDirectory: true)
+            .appendingPathComponent(Self.folderName, isDirectory: true)
+            .appendingPathComponent(fileName)
+    }
+
+    /// Mirror inside the container of the current process. Inside a sandbox `NSHomeDirectory()` is
+    /// the container's `Data` folder, which is exactly where `containerFileURL` points.
+    private static func ownContainerFileURL() -> URL {
+        URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+            .appendingPathComponent(Self.folderName, isDirectory: true)
+            .appendingPathComponent(fileName)
+    }
+
+    /// Walks up from the current bundle (app or .appex) to the containing .app and returns the
+    /// mirror older versions wrote in its Resources.
+    private static func resolveBundleMirror() -> URL? {
         var url = Bundle.main.bundleURL
         while url.pathExtension != "app", url.path != "/" {
             url = url.deletingLastPathComponent()

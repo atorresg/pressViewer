@@ -11,7 +11,7 @@ final class ThumbnailProvider: QLThumbnailProvider {
     ) {
         let url = request.fileURL
         logger.info("Request max \(Int(request.maximumSize.width))x\(Int(request.maximumSize.height)) min \(Int(request.minimumSize.width))x\(Int(request.minimumSize.height)) scale \(request.scale, format: .fixed(precision: 2))")
-        let settings = SharedSettings.Snapshot.capture()
+        let settings = SharedSettings.Snapshot.capture(refresh: true)
         let palette = ThemePalette.palette(for: settings.theme, systemIsDark: SystemAppearance.isDark())
 
         Task {
