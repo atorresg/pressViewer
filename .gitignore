@@ -16,3 +16,8 @@ code/Sources/SevenZipXPC/Info.plist
 xcuserdata/
 *.af~lock~
 icon/*.af
+
+# Local agent instructions (Codex)
+AGENTS.md
+AGENTS.local.md
+.codex/
