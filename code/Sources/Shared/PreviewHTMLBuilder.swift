@@ -115,6 +115,9 @@ enum PreviewHTMLBuilder {
             <button class="icon-button" id="copy-button" title="Copy listing" aria-label="Copy listing">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7zm0 1.5H9a.5.5 0 0 0-.5.5v8.5a.5.5 0 0 0 .5.5h7a.5.5 0 0 0 .5-.5V6a.5.5 0 0 0-.5-.5z"/><path d="M7 8H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-1h-1.5v1a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5v-8A.5.5 0 0 1 6 9h1V8z"/></svg>
             </button>
+            <button class="icon-button" id="settings-button" title="Open pressViewer settings" aria-label="Open pressViewer settings">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+            </button>
           </div>
         </div>
         <div class="search-bar" id="search-bar" hidden>
@@ -841,6 +844,7 @@ enum PreviewHTMLBuilder {
       const searchCount = document.getElementById('search-count');
       const expandButton = document.getElementById('expand-button');
       const copyButton = document.getElementById('copy-button');
+      const settingsButton = document.getElementById('settings-button');
       const viewButtons = document.querySelectorAll('[data-view]');
       const unlockButton = document.getElementById('unlock-button');
       const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pv;
@@ -940,6 +944,12 @@ enum PreviewHTMLBuilder {
           try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
           document.body.removeChild(area);
           showToast(copied ? 'Listing copied' : 'Could not copy');
+        });
+      }
+
+      if (settingsButton) {
+        settingsButton.addEventListener('click', () => {
+          if (bridge) { bridge.postMessage({ action: 'settings' }); }
         });
       }
 

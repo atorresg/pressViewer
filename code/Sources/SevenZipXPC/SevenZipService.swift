@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 /// Runs `7zz` on behalf of the Quick Look extensions. The service is intentionally not
 /// sandboxed: it has to execute the bundled 7zz binary and read the archive the user previewed.
@@ -73,6 +74,26 @@ final class SevenZipService: NSObject, NSXPCListenerDelegate, SevenZipServicePro
             payload = fallbackExtract(path: path, entry: entry, password: password, destination: destinationURL, after: error)
         }
         respond(payload, to: reply)
+    }
+
+    /// The extensions cannot open a URL themselves (sandbox), so the settings window of the host
+    /// app is opened from here.
+    func openSettings(reply: @escaping (Bool) -> Void) {
+        guard let url = URL(string: "pressviewer://settings") else {
+            reply(false)
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open(url, configuration: configuration) { [weak self] app, error in
+            if let error {
+                self?.logger.error("openSettings failed: \(error.localizedDescription, privacy: .public)")
+                reply(false)
+            } else {
+                self?.logger.info("openSettings opened with \(app?.bundleIdentifier ?? "unknown app", privacy: .public)")
+                reply(true)
+            }
+        }
     }
 
     private func fallbackExtract(

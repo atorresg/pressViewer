@@ -60,6 +60,10 @@ targets:
         CFBundleDisplayName: pressViewer
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.alex.pressViewer
+            CFBundleURLSchemes:
+              - pressviewer
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSApplicationCategoryType: public.app-category.utilities
         NSHighResolutionCapable: true

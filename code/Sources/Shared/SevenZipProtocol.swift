@@ -13,6 +13,9 @@ import Foundation
         destination: String,
         reply: @escaping (NSData?, NSError?) -> Void
     )
+    /// Opens `pressviewer://settings` in the host app. The extensions are sandboxed and cannot
+    /// launch anything, this service is not sandboxed, so it opens the URL on their behalf.
+    func openSettings(reply: @escaping (Bool) -> Void)
 }
 
 struct ExtractPayload: Codable {
@@ -63,6 +66,34 @@ final class SevenZipClient: @unchecked Sendable {
         newConnection.resume()
         connection = newConnection
         return newConnection
+    }
+
+    /// Asks the unsandboxed XPC service to open the settings window of the host app.
+    func openSettings(timeout: TimeInterval = 10) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let state = CallbackState()
+            let proxy = makeConnection().remoteObjectProxyWithErrorHandler { error in
+                self.logger.error("XPC openSettings unavailable: \(error.localizedDescription, privacy: .public)")
+                state.finish { continuation.resume(returning: false) }
+            } as? SevenZipServiceProtocol
+
+            guard let proxy else {
+                self.logger.error("XPC openSettings: could not create the proxy")
+                state.finish { continuation.resume(returning: false) }
+                return
+            }
+
+            proxy.openSettings { opened in
+                state.finish { continuation.resume(returning: opened) }
+            }
+
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                state.finish {
+                    self.logger.error("XPC openSettings timed out (\(Int(timeout))s)")
+                    continuation.resume(returning: false)
+                }
+            }
+        }
     }
 
     func list(

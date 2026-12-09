@@ -398,6 +398,18 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         }
     }
 
+    /// Opens the settings window of the host app.
+    ///
+    /// The extension is sandboxed, so neither `NSWorkspace.open` ("The file couldn't be opened")
+    /// nor `NSExtensionContext.open` (Quick Look answers `false`) can launch the app. The bundled
+    /// XPC service is not sandboxed, so it opens `pressviewer://settings` on our behalf.
+    private func openSettings() {
+        Task { @MainActor [weak self] in
+            let opened = await SevenZipClient.shared.openSettings()
+            self?.logger.info("Settings: opened pressviewer://settings through the XPC service: \(opened)")
+        }
+    }
+
     private func evaluate(_ script: String) {
         guard pageReady else {
             queuedScripts.append(script)
@@ -484,6 +496,10 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
             Task { @MainActor [weak self] in
                 await self?.loadPeek(path: path)
             }
+            return
+        }
+        if body["action"] as? String == "settings" {
+            openSettings()
             return
         }
         if body["action"] as? String == "unlock" {
