@@ -5,7 +5,7 @@ import Foundation
 ///
 ///   pvctl list <archive> [--password <pw>]
 ///   pvctl list7z <archive> [--password <pw>]   force the 7zz engine (no XPC, no libarchive)
-///   pvctl html <archive> <out.html> [--password <pw>] [--open <entry>] [--ensure <entry>] [--expand a,b] [--view list|grid] [--grid-path <carpeta>] [--sort name|size|date] [--desc]
+///   pvctl html <archive> <out.html> [--password <pw>] [--open <entry>] [--ensure <entry>] [--expand a,b] [--collapsed] [--view list|grid] [--grid-path <carpeta>] [--sort name|size|date] [--desc]
 ///   pvctl engines
 
 var arguments = CommandLine.arguments
@@ -35,6 +35,12 @@ var restoreOpenPaths: [String] = []
 if let index = arguments.firstIndex(of: "--expand"), index + 1 < arguments.count {
     restoreOpenPaths = arguments[index + 1].split(separator: ",").map(String.init)
     arguments.removeSubrange(index...(index + 1))
+}
+
+// --collapsed starts every folder closed, whatever the settings say (testing the toggle).
+let forceCollapsed = arguments.contains("--collapsed")
+if let index = arguments.firstIndex(of: "--collapsed") {
+    arguments.remove(at: index)
 }
 
 // --view list|grid picks the preview layout; without it the configured default view is used.
@@ -74,6 +80,20 @@ guard arguments.count >= 2 else {
 }
 
 var settings = SharedSettings.Snapshot.capture()
+if forceCollapsed {
+    settings = SharedSettings.Snapshot(
+        theme: settings.theme,
+        showHeader: settings.showHeader,
+        showSizes: settings.showSizes,
+        showDates: settings.showDates,
+        maxEntries: settings.maxEntries,
+        peekEnabled: settings.peekEnabled,
+        sevenZipFallbackEnabled: settings.sevenZipFallbackEnabled,
+        thumbnailRows: settings.thumbnailRows,
+        defaultView: settings.defaultView,
+        expandFoldersByDefault: false
+    )
+}
 var viewMode = explicitViewMode ?? PreviewHTMLBuilder.ViewMode(rawValue: settings.defaultView) ?? .list
 let command = arguments[1]
 
@@ -88,7 +108,8 @@ if let theme = ProcessInfo.processInfo.environment["PV_THEME"] {
         peekEnabled: settings.peekEnabled,
         sevenZipFallbackEnabled: settings.sevenZipFallbackEnabled,
         thumbnailRows: settings.thumbnailRows,
-        defaultView: settings.defaultView
+        defaultView: settings.defaultView,
+        expandFoldersByDefault: settings.expandFoldersByDefault
     )
 }
 let forcedDark = ProcessInfo.processInfo.environment["PV_DARK"].map { $0 == "1" }

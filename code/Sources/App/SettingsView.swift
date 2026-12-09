@@ -39,6 +39,7 @@ struct SettingsView: View {
                     Text("Grid").tag("grid")
                 }
                 .pickerStyle(.segmented)
+                Toggle("Expand folders by default", isOn: $model.expandFoldersByDefault)
                 Toggle("Show header", isOn: $model.showHeader)
                 Toggle("Show sizes", isOn: $model.showSizes)
                 Toggle("Show dates", isOn: $model.showDates)

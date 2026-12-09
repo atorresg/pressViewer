@@ -170,7 +170,9 @@ enum PreviewHTMLBuilder {
                 plainLines.append("\(indent)\(node.isDirectory ? "▸ " : "  ")\(node.name)\(size.isEmpty ? "" : "  \(size)")")
 
                 if node.isDirectory {
-                    let open = totalRows <= 400 || depth == 0
+                    // Collapsed by default: nothing is open, so only the root level is visible.
+                    // Otherwise folders start expanded, except deep inside very large archives.
+                    let open = settings.expandFoldersByDefault && (totalRows <= 400 || depth == 0)
                     html += "<details class=\"dir\" data-depth=\"\(depth)\"\(open ? " open" : "")><summary>\(row)</summary>\n"
                     html += render(nodes: node.children, depth: depth + 1, prefix: path)
                     html += "</details>\n"

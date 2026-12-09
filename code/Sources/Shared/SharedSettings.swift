@@ -12,6 +12,9 @@ struct SettingsValues: Codable, Equatable {
     var thumbnailRows: Int
     /// View every preview opens with: one of `SettingsValues.viewModes`.
     var defaultView: String
+    /// Whether the folders of the list view start expanded. When false every folder starts
+    /// collapsed and only the root level is visible until the user opens one.
+    var expandFoldersByDefault: Bool
 
     /// Views the preview can open with. Kept here (and not in `PreviewHTMLBuilder`) because the
     /// settings app does not compile the HTML builder.
@@ -26,7 +29,8 @@ struct SettingsValues: Codable, Equatable {
         peekEnabled: true,
         sevenZipFallbackEnabled: true,
         thumbnailRows: 12,
-        defaultView: "list"
+        defaultView: "list",
+        expandFoldersByDefault: true
     )
 }
 
@@ -34,10 +38,11 @@ extension SettingsValues {
     private enum DecodingKeys: String, CodingKey {
         case theme, showHeader, showSizes, showDates, maxEntries
         case peekEnabled, sevenZipFallbackEnabled, thumbnailRows, defaultView
+        case expandFoldersByDefault
     }
 
-    /// Mirrors written before `defaultView` existed must keep the rest of the user's settings, so
-    /// the new key is optional instead of failing the whole decode.
+    /// Mirrors written before `defaultView` or `expandFoldersByDefault` existed must keep the rest
+    /// of the user's settings, so those keys are optional instead of failing the whole decode.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DecodingKeys.self)
         theme = try container.decode(String.self, forKey: .theme)
@@ -50,6 +55,8 @@ extension SettingsValues {
         thumbnailRows = try container.decode(Int.self, forKey: .thumbnailRows)
         defaultView = try container.decodeIfPresent(String.self, forKey: .defaultView)
             ?? SettingsValues.defaults.defaultView
+        expandFoldersByDefault = try container.decodeIfPresent(Bool.self, forKey: .expandFoldersByDefault)
+            ?? SettingsValues.defaults.expandFoldersByDefault
     }
 }
 
@@ -173,6 +180,11 @@ final class SharedSettings {
         }
     }
 
+    var expandFoldersByDefault: Bool {
+        get { values.expandFoldersByDefault }
+        set { values.expandFoldersByDefault = newValue; persist() }
+    }
+
     /// Snapshot used by the Quick Look extensions (they read once per request).
     struct Snapshot: Sendable {
         let theme: String
@@ -184,6 +196,7 @@ final class SharedSettings {
         let sevenZipFallbackEnabled: Bool
         let thumbnailRows: Int
         let defaultView: String
+        let expandFoldersByDefault: Bool
 
         /// - Parameter refresh: re-read the mirror first; extensions pass `true` on every request.
         static func capture(_ settings: SharedSettings = .shared, refresh: Bool = false) -> Snapshot {
@@ -197,7 +210,8 @@ final class SharedSettings {
                 peekEnabled: settings.peekEnabled,
                 sevenZipFallbackEnabled: settings.sevenZipFallbackEnabled,
                 thumbnailRows: settings.thumbnailRows,
-                defaultView: settings.defaultView
+                defaultView: settings.defaultView,
+                expandFoldersByDefault: settings.expandFoldersByDefault
             )
         }
     }
@@ -278,6 +292,8 @@ final class SharedSettings {
         let rows = defaults.integer(forKey: "pv.thumbnailRows")
         if rows > 0 { values.thumbnailRows = rows }
         values.defaultView = defaults.string(forKey: "pv.defaultView") ?? values.defaultView
+        values.expandFoldersByDefault = defaults.object(forKey: "pv.expandFoldersByDefault") as? Bool
+            ?? values.expandFoldersByDefault
         return values
     }
 
@@ -291,5 +307,6 @@ final class SharedSettings {
         defaults.set(values.sevenZipFallbackEnabled, forKey: "pv.sevenZipFallback")
         defaults.set(values.thumbnailRows, forKey: "pv.thumbnailRows")
         defaults.set(values.defaultView, forKey: "pv.defaultView")
+        defaults.set(values.expandFoldersByDefault, forKey: "pv.expandFoldersByDefault")
     }
 }
