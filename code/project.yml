@@ -12,8 +12,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
-    MARKETING_VERSION: "0.2.1"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "4"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
@@ -58,6 +58,8 @@ targets:
       path: Sources/App/Info.plist
       properties:
         CFBundleDisplayName: pressViewer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSApplicationCategoryType: public.app-category.utilities
         NSHighResolutionCapable: true
@@ -103,6 +105,8 @@ targets:
       path: Sources/PreviewExtension/Info.plist
       properties:
         CFBundleDisplayName: pressViewer Preview
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionAttributes:
             QLIsDataBasedPreview: false
@@ -182,6 +186,8 @@ targets:
       path: Sources/ThumbnailExtension/Info.plist
       properties:
         CFBundleDisplayName: pressViewer Thumbnails
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionAttributes:
             QLSupportedContentTypes:
@@ -255,6 +261,8 @@ targets:
       path: Sources/SevenZipXPC/Info.plist
       properties:
         CFBundleDisplayName: pressViewer 7zz
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         XPCService:
           ServiceType: Application
 
