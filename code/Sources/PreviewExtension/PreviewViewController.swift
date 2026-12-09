@@ -50,6 +50,9 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     private var viewMode: PreviewHTMLBuilder.ViewMode = .list
     /// Folder currently open in the grid view ("" is the root of the archive).
     private var gridPath = ""
+    /// Order chosen with the column headers. Kept for the whole Quick Look session, so the next
+    /// file opens with the same order the user picked.
+    private var sort = ArchiveSort.default
     /// Thumbnails already generated, as data URIs, with a FIFO of keys to bound the cache.
     private var thumbnailCache: [String: String] = [:]
     private var thumbnailOrder: [String] = []
@@ -261,7 +264,8 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
             autoPeekPath: listing.unlocked ? pendingPeekPath : nil,
             restoreOpenPaths: viewMode == .list ? pendingOpenPaths : [],
             viewMode: viewMode,
-            gridPath: gridPath
+            gridPath: gridPath,
+            sort: sort
         )
         if listing.unlocked {
             pendingPeekPath = nil
@@ -432,6 +436,18 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
             return
         }
 
+        if body["action"] as? String == "sort",
+           let column = body["column"] as? String,
+           let parsed = ArchiveSortColumn(rawValue: column) {
+            // Same column: flip the direction. New column: start ascending.
+            sort = sort.column == parsed
+                ? ArchiveSort(column: parsed, ascending: !sort.ascending)
+                : ArchiveSort(column: parsed, ascending: true)
+            if let open = body["open"] as? [String] { pendingOpenPaths = open }
+            renderCurrent()
+            return
+        }
+
         if body["action"] as? String == "grid-enter", let path = body["path"] as? String {
             gridPath = path
             renderCurrent()
@@ -494,6 +510,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         let queued = queuedScripts
         queuedScripts.removeAll()
         queued.forEach { evaluate($0) }
+
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

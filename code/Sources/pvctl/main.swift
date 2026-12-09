@@ -5,7 +5,7 @@ import Foundation
 ///
 ///   pvctl list <archive> [--password <pw>]
 ///   pvctl list7z <archive> [--password <pw>]   force the 7zz engine (no XPC, no libarchive)
-///   pvctl html <archive> <out.html> [--password <pw>] [--open <entry>] [--ensure <entry>] [--expand a,b] [--view list|grid] [--grid-path <carpeta>]
+///   pvctl html <archive> <out.html> [--password <pw>] [--open <entry>] [--ensure <entry>] [--expand a,b] [--view list|grid] [--grid-path <carpeta>] [--sort name|size|date] [--desc]
 ///   pvctl engines
 
 var arguments = CommandLine.arguments
@@ -42,6 +42,17 @@ var explicitViewMode: PreviewHTMLBuilder.ViewMode?
 if let index = arguments.firstIndex(of: "--view"), index + 1 < arguments.count {
     explicitViewMode = PreviewHTMLBuilder.ViewMode(rawValue: arguments[index + 1]) ?? .list
     arguments.removeSubrange(index...(index + 1))
+}
+
+// --sort name|size|date orders the rows; --desc reverses the direction.
+var sort = ArchiveSort.default
+if let index = arguments.firstIndex(of: "--sort"), index + 1 < arguments.count {
+    sort.column = ArchiveSortColumn(rawValue: arguments[index + 1]) ?? .name
+    arguments.removeSubrange(index...(index + 1))
+}
+if let index = arguments.firstIndex(of: "--desc") {
+    sort.ascending = false
+    arguments.remove(at: index)
 }
 
 // --grid-path <folder> opens the grid view inside that folder.
@@ -104,7 +115,7 @@ case "list":
     print("files: \(listing.fileCount) · folders: \(listing.directoryCount) · size: \(ArchiveFormatting.bytes(listing.totalSize))")
     if listing.truncated { print("listing truncated") }
     for note in listing.notes { print("note: \(note)") }
-    let tree = ArchiveTree.build(entries: listing.visibleEntries)
+    let tree = ArchiveTree.build(entries: listing.visibleEntries, sort: sort)
     for (node, depth) in ArchiveTree.flatten(tree) {
         let indent = String(repeating: "  ", count: depth)
         let size = node.isDirectory ? "" : "  \(ArchiveFormatting.bytes(node.entry?.size ?? 0))"
@@ -119,7 +130,7 @@ case "list7z":
         print("format: \(listing.format) · engine: \(listing.engine.displayName)")
         print("files: \(listing.fileCount) · folders: \(listing.directoryCount) · size: \(ArchiveFormatting.bytes(listing.totalSize))")
         for note in listing.notes { print("note: \(note)") }
-        let tree = ArchiveTree.build(entries: listing.visibleEntries)
+        let tree = ArchiveTree.build(entries: listing.visibleEntries, sort: sort)
         for (node, depth) in ArchiveTree.flatten(tree) {
             let indent = String(repeating: "  ", count: depth)
             let size = node.isDirectory ? "" : "  \(ArchiveFormatting.bytes(node.entry?.size ?? 0))"
@@ -184,7 +195,8 @@ case "html":
         autoPeekPath: autoPeekPath,
         restoreOpenPaths: restoreOpenPaths,
         viewMode: viewMode,
-        gridPath: gridPath
+        gridPath: gridPath,
+        sort: sort
     )
     try? result.html.write(to: out, atomically: true, encoding: .utf8)
     print("wrote \(out.path) (\(result.renderedRows) rows, \(result.html.count) bytes)")

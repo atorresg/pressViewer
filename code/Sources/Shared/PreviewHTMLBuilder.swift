@@ -29,9 +29,10 @@ enum PreviewHTMLBuilder {
         autoPeekPath: String? = nil,
         restoreOpenPaths: [String] = [],
         viewMode: ViewMode = .list,
-        gridPath: String = ""
+        gridPath: String = "",
+        sort: ArchiveSort = .default
     ) -> Result {
-        let tree = ArchiveTree.build(entries: listing.visibleEntries)
+        let tree = ArchiveTree.build(entries: listing.visibleEntries, sort: sort)
         let totalRows = ArchiveTree.flatten(tree).count
         let truncatedRows = totalRows > maxRenderedRows
 
@@ -50,6 +51,7 @@ enum PreviewHTMLBuilder {
                 settings: settings,
                 gridPath: gridPath,
                 rootName: url.lastPathComponent,
+                sort: sort,
                 peekBlocks: &peekBlocks,
                 peekIndex: &index
             )
@@ -121,7 +123,7 @@ enum PreviewHTMLBuilder {
         </div>
         \(banners)
         <div class="content">
-        \(viewMode == .grid ? rowHTML : "<div class=\"tree\" id=\"tree\">\n\(rowHTML)</div>")
+        \(viewMode == .grid ? rowHTML : columnHeaderHTML(sort: sort, settings: settings) + "<div class=\"tree\" id=\"tree\">\n\(rowHTML)</div>")
         </div>
         <div id="peek-layer">\(peekBlocks)</div>
         <div class="toast" id="toast" hidden></div>
@@ -667,6 +669,53 @@ enum PreviewHTMLBuilder {
         .size { min-width: 78px; }
         .date { min-width: 118px; }
 
+        /* Column header of the list view: same gaps, padding and widths as the rows below it, so
+           the labels line up with the values. */
+        .colhead {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          padding: 0 6px 4px;
+          position: sticky;
+          top: 0;
+          z-index: 2;
+          background: var(--bg);
+          font-size: 10px;
+          letter-spacing: 0.04em;
+          text-transform: uppercase;
+        }
+
+        .colhead-cell, .sortbar-cell {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          border: none;
+          background: transparent;
+          color: var(--muted);
+          font: inherit;
+          cursor: pointer;
+          padding: 2px 4px;
+          border-radius: 5px;
+          flex: none;
+        }
+
+        .colhead-cell:hover, .sortbar-cell:hover { background: var(--surface-strong); color: var(--text); }
+        .colhead-cell.active, .sortbar-cell.active { color: var(--accent); }
+        .colhead-cell.col-name { flex: 1; min-width: 0; justify-content: flex-start; padding-left: 32px; }
+        .colhead-cell.col-size { min-width: 78px; justify-content: flex-end; }
+        .colhead-cell.col-date { min-width: 118px; justify-content: flex-end; }
+        .sort-arrow { font-size: 8px; line-height: 1; }
+
+        .sortbar {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          margin-bottom: 8px;
+          font-size: 11px;
+        }
+
+        .sortbar-label { color: var(--muted); margin-right: 2px; }
+
         .peek {
           position: fixed;
           inset: 44px 16px 16px 16px;
@@ -932,6 +981,14 @@ enum PreviewHTMLBuilder {
         });
       });
 
+      // Sorting is done by the extension (it owns the listing), so a click asks for a re-render.
+      // The open folders travel with the request so the tree does not collapse.
+      document.querySelectorAll('[data-sort]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          if (bridge) { bridge.postMessage({ action: 'sort', column: button.dataset.sort, open: openPaths() }); }
+        });
+      });
+
       function setThumb(path, uri) {
         document.querySelectorAll('.cell[data-path]').forEach(function (cell) {
           if (cell.dataset.path !== path) { return; }
@@ -1185,6 +1242,46 @@ enum PreviewHTMLBuilder {
         """
     }
 
+    // MARK: - Sorting
+
+    /// Columns the user can order by; hidden columns are not offered.
+    private static func sortableColumns(_ settings: SharedSettings.Snapshot) -> [(column: ArchiveSortColumn, title: String)] {
+        var columns: [(ArchiveSortColumn, String)] = [(.name, "Name")]
+        if settings.showSizes { columns.append((.size, "Size")) }
+        if settings.showDates { columns.append((.date, "Date")) }
+        return columns
+    }
+
+    private static func sortArrow(_ sort: ArchiveSort, _ column: ArchiveSortColumn) -> String {
+        guard sort.column == column else { return "" }
+        return sort.ascending ? "\u{25B2}" : "\u{25BC}"
+    }
+
+    /// Header of the list view: one button per column, aligned with the size and date cells of the
+    /// rows below it.
+    private static func columnHeaderHTML(sort: ArchiveSort, settings: SharedSettings.Snapshot) -> String {
+        var html = "<div class=\"colhead\">"
+        for (column, title) in sortableColumns(settings) {
+            let active = sort.column == column
+            html += """
+            <button class="colhead-cell col-\(column.rawValue)\(active ? " active" : "")" data-sort="\(column.rawValue)" title="Sort by \(title.lowercased())" aria-label="Sort by \(title.lowercased())">\(title)<span class="sort-arrow">\(sortArrow(sort, column))</span></button>
+            """
+        }
+        return html + "</div>\n"
+    }
+
+    /// Compact control for the grid view, which has no columns to click on.
+    private static func sortBarHTML(sort: ArchiveSort, settings: SharedSettings.Snapshot) -> String {
+        var html = "<div class=\"sortbar\"><span class=\"sortbar-label\">Sort by</span>"
+        for (column, title) in sortableColumns(settings) {
+            let active = sort.column == column
+            html += """
+            <button class="sortbar-cell\(active ? " active" : "")" data-sort="\(column.rawValue)" title="Sort by \(title.lowercased())" aria-label="Sort by \(title.lowercased())">\(title)<span class="sort-arrow">\(sortArrow(sort, column))</span></button>
+            """
+        }
+        return html + "</div>\n"
+    }
+
     // MARK: - Grid view
 
     /// Children of `path` in the tree; the root when the path cannot be found.
@@ -1216,10 +1313,12 @@ enum PreviewHTMLBuilder {
         settings: SharedSettings.Snapshot,
         gridPath: String,
         rootName: String,
+        sort: ArchiveSort,
         peekBlocks: inout String,
         peekIndex: inout Int
     ) -> String {
         var html = crumbsHTML(path: gridPath, rootName: rootName)
+        html += sortBarHTML(sort: sort, settings: settings)
         let nodes = children(of: gridPath, in: tree)
 
         guard !nodes.isEmpty else {

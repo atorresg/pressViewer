@@ -12,6 +12,10 @@ is inside a `.zip`, `.rar`, `.7z`, `.tar.gz`… without opening or extracting it
   by name, expand/collapse all, and copy the listing. A **LIST / GRID** switch in the header turns
   the preview into a folder browser: the grid shows only the contents of the current folder (folders
   to open, files with thumbnails) with breadcrumbs to go back up.
+- **Sort by column**: click **Name**, **Size** or **Date** in the header of the list (or the small
+  *Sort by* control in the grid) to order every folder; click again to reverse. Folders always stay
+  on top, entries without a date go last, and the order chosen stays for the rest of the Quick Look
+  session.
 - **Peek**: click a text or image file inside the archive to see its contents without extracting it,
   and move between the files of the same folder with the previous/next arrows (disabled on the first
   and last file).
@@ -99,7 +103,7 @@ in Finder: *View → View Options → Show icon previews*.
 - Select an archive in Finder and press the **space bar**.
 - In the preview: the search button filters by name, another button expands/collapses everything,
   another copies the listing, and clicking a row with the eye icon shows that file without
-  extracting it.
+  extracting it. Clicking a column header sorts by name, size or date.
 - The `pressViewer` app (in Applications) configures the theme, the default view every preview
   opens with (list or grid), columns, limits and the fallback engine. Every file starts with that
   view; the LIST / GRID switch in the preview only changes the file currently open.
@@ -164,7 +168,8 @@ Consequences worth knowing:
 - Quick Look keeps extension processes alive between previews, so both extensions re-read the mirror
   on **every** request (`SharedSettings.Snapshot.capture(refresh: true)`). A change in the settings
   app therefore applies to the next file previewed, not to the next process.
-- `pvctl` reads the preview extension's mirror, so the CLI renders what the preview would render.
+- `pvctl` reads the preview extension's mirror, so the CLI renders what the preview would render
+  (`--sort name|size|date` and `--desc` reproduce a column sort without opening Quick Look).
 
 ## App icon
 
