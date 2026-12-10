@@ -41,7 +41,7 @@ asked automatically: browsing past encrypted archives never interrupts you.
 ## Formats
 
 zip, zipx, tar and its variants (gz, bz2, xz, lz, zst), 7z, rar, cab, cpio, iso, xar, xip, pkg,
-ipsw, jar, war, apk, deb, rpm, epub, whl, lha… The exact list of UTIs lives in `project.yml`
+ipsw, jar, war, apk, deb, rpm, epub, whl, lha… The exact list of UTIs lives in `code/project.yml`
 (`QLSupportedContentTypes`).
 
 ## Requirements
@@ -52,7 +52,7 @@ ipsw, jar, war, apk, deb, rpm, epub, whl, lha… The exact list of UTIs lives in
 ## Repository layout
 
 ```
-code/    the project (this folder)
+code/    the Xcode project: sources, scripts, tests and fixtures
 icon/    artwork: pressViewer.svg, the source of the app icon
 Casks/   Homebrew cask, so this repository can be tapped directly
 ```
@@ -107,16 +107,17 @@ in Finder: *View → View Options → Show icon previews*.
 | `pvctl` | Command line helper for development |
 
 ```
-Sources/
-  App/          settings app (SwiftUI) and the app icon asset catalog
-  CArchive/     minimal shim with the libarchive declarations we use
-  Shared/       model, engines, tree, theme, settings, HTML and thumbnail rendering
-  PreviewExtension/  ThumbnailExtension/  SevenZipXPC/  pvctl/
-scripts/make-icon.sh  regenerates the app icon from the SVG
-project.yml     source of truth for the Xcode project (xcodegen)
+code/
+  Sources/
+    App/          settings app (SwiftUI) and the app icon asset catalog
+    CArchive/     minimal shim with the libarchive declarations we use
+    Shared/       model, engines, tree, theme, settings, HTML and thumbnail rendering
+    PreviewExtension/  ThumbnailExtension/  SevenZipXPC/  pvctl/
+  scripts/make-icon.sh  regenerates the app icon from the SVG
+  project.yml     source of truth for the Xcode project (xcodegen)
 ```
 
-`project.yml` is the source of truth: `build.sh` runs `xcodegen generate` before building.
+`code/project.yml` is the source of truth: `code/build.sh` runs `xcodegen generate` before building.
 
 The preview extension is view-based (a `WKWebView` hosting the HTML) because a password dialog has to
 be shown and the page has to be re-rendered. WebKit needs `com.apple.security.network.client` and
@@ -150,7 +151,7 @@ host app is not sandboxed, so it can write into both containers.
 
 Consequences worth knowing:
 
-- Settings survive a reinstall: the mirrors live outside the app bundle, so `./build.sh` no longer
+- Settings survive a reinstall: the mirrors live outside the app bundle, so `code/build.sh` no longer
   wipes them, and the app does not have to be opened again after installing.
 - Nothing is written inside the app bundle any more, so its code signature stays valid
   (`codesign --verify --deep --strict`).
@@ -162,12 +163,12 @@ Consequences worth knowing:
 
 ## App icon
 
-The icon lives in `../icon/pressViewer.svg`. After editing it, regenerate the PNG sizes macOS
+The icon lives in `icon/pressViewer.svg`. After editing it, regenerate the PNG sizes macOS
 expects and rebuild:
 
 ```bash
-./scripts/make-icon.sh            # or: ./scripts/make-icon.sh path/to/other.svg
-./build.sh
+code/scripts/make-icon.sh            # or: code/scripts/make-icon.sh path/to/other.svg
+code/build.sh
 ```
 
 ## Releasing
@@ -176,7 +177,7 @@ expects and rebuild:
 cd code
 ./release.sh 0.2.0              # build, zip and print the sha256
 PUBLISH=1 ./release.sh 0.2.0    # also create the GitHub release (needs gh, logged in)
-./scripts/update-cask.sh 0.2.0  # update ../Casks/pressviewer.rb with the new version and checksum
+./scripts/update-cask.sh 0.2.0  # update Casks/pressviewer.rb with the new version and checksum
 ```
 
 Pushing a `v*` tag runs the same steps in GitHub Actions and publishes the release. The cask lives at
@@ -187,16 +188,16 @@ dedicated `homebrew-pressviewer` repository if you prefer the shorter
 ## Development
 
 ```bash
-.build/Build/Products/Release/pvctl engines
-.build/Build/Products/Release/pvctl list archive.zip [--password <pw>]
-.build/Build/Products/Release/pvctl list7z archive.zip [--password <pw>]   # force the 7zz engine
-.build/Build/Products/Release/pvctl html archive.zip /tmp/out.html [--password <pw>]
+code/.build/Build/Products/Release/pvctl engines
+code/.build/Build/Products/Release/pvctl list archive.zip [--password <pw>]
+code/.build/Build/Products/Release/pvctl list7z archive.zip [--password <pw>]   # force the 7zz engine
+code/.build/Build/Products/Release/pvctl html archive.zip /tmp/out.html [--password <pw>]
 
 # extension logs
 /usr/bin/log show --predicate 'subsystem == "com.alex.pressViewer"' --info --last 5m
 ```
 
-Test fixtures live in `tests/fixtures/` (`plain.zip`, `encrypted.zip`,
+Test fixtures live in `code/tests/fixtures/` (`plain.zip`, `encrypted.zip`,
 `encrypted-headers.7z`); the password for the encrypted ones is `pressviewer`.
 
 To test thumbnails from the terminal you must use `qlmanage -t -x` (without `-x`, `qlmanage` hangs
@@ -211,7 +212,7 @@ on archives on macOS 27; that is a bug in the tool, not in the extension).
 
 ## License
 
-MIT (see [LICENSE](LICENSE)) and [THIRD_PARTY.md](THIRD_PARTY.md).
+MIT (see [LICENSE](code/LICENSE)) and [THIRD_PARTY.md](code/THIRD_PARTY.md).
 
 pressViewer is an independent implementation. It takes dotViewer (GPLv3) as a **design reference**
 and MacRAR (MIT) and QLArchives (MIT) as **approach references**; it does not incorporate code from
