@@ -4,6 +4,20 @@ An archive viewer for macOS: **Finder thumbnails** and a **space-bar Quick Look 
 same visual language as [dotViewer](https://github.com/stianlars1/dotViewer). It lets you see what
 is inside a `.zip`, `.rar`, `.7z`, `.tar.gz`… without opening or extracting it.
 
+## Screenshots
+
+**Quick Look preview** — the folder tree with sizes and dates, sortable by column:
+
+![Quick Look preview of an archive](docs/preview.png)
+
+**Encrypted archive** — entries stay locked until the password is entered:
+
+![Encrypted archive in the Quick Look preview](docs/encrypted.png)
+
+**Finder thumbnail** — what Finder shows as the icon of an archive:
+
+<img src="docs/thumbnail.png" alt="Finder thumbnail of an archive" width="256">
+
 ## What it does
 
 - **Finder thumbnails** (thumbnail extension): a header with the format, file count and total size,
@@ -55,6 +69,7 @@ ipsw, jar, war, apk, deb, rpm, epub, whl, lha… The exact list of UTIs lives in
 code/    the Xcode project: sources, scripts, tests and fixtures
 icon/    artwork: pressViewer.svg, the source of the app icon
 Casks/   Homebrew cask, so this repository can be tapped directly
+docs/    screenshots used by this README
 ```
 
 ## Install with Homebrew
