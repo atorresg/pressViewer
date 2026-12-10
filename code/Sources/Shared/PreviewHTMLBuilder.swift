@@ -33,6 +33,8 @@ enum PreviewHTMLBuilder {
         )
         let rowHTML = renderer.render(nodes: tree, depth: 0)
         let renderedRows = renderer.rendered
+        let sizeColumn = columnWidth(chars: renderer.sizeChars)
+        let dateColumn = columnWidth(chars: renderer.dateChars)
 
         let badge = escape(ArchiveFormat.badge(for: url, listing: listing))
         let meta = headerMeta(listing: listing)
@@ -50,6 +52,7 @@ enum PreviewHTMLBuilder {
         <title>\(escape(url.lastPathComponent))</title>
         <style>
         \(css(palette: palette, settings: settings))
+        :root { --size-col: \(sizeColumn)px; --date-col: \(dateColumn)px; }
         </style>
         </head>
         <body>
@@ -94,6 +97,14 @@ enum PreviewHTMLBuilder {
 
     // MARK: - Pieces
 
+    /// Width of a value column in pixels: the widest value in the listing, measured in monospace
+    /// advances at the 11px cell size, and never narrower than the column header (label plus sort
+    /// arrow). Fixed widths used to leave a large blank gap between the extract button and the size
+    /// text in narrow previews, and they squeezed the file names.
+    private static func columnWidth(chars: Int) -> Int {
+        max(44, Int((Double(chars) * 7.2).rounded(.up)))
+    }
+
     /// Inline SVG row icons: they scale with the row, follow the palette through `currentColor`
     /// and need no external resource (the preview is sandboxed and offline).
     private enum RowIcon {
@@ -122,6 +133,8 @@ enum PreviewHTMLBuilder {
         let totalRows: Int
 
         var rendered = 0
+        var sizeChars = 0
+        var dateChars = 0
 
         mutating func render(nodes: [ArchiveTreeNode], depth: Int, prefix: String = "") -> String {
             var html = ""
@@ -147,7 +160,7 @@ enum PreviewHTMLBuilder {
             return html
         }
 
-        private func rowHTML(for node: ArchiveTreeNode, depth: Int, path: String) -> String {
+        private mutating func rowHTML(for node: ArchiveTreeNode, depth: Int, path: String) -> String {
             let name = PreviewHTMLBuilder.escape(node.name)
             let size = settings.showSizes
                 ? ArchiveFormatting.bytes(node.isDirectory ? node.totalSize : (node.entry?.size ?? 0))
@@ -156,8 +169,12 @@ enum PreviewHTMLBuilder {
             let encrypted = node.entry?.isEncrypted == true
             let isSymlink = node.entry?.isSymlink == true
             let iconClass = node.isDirectory ? "folder" : (isSymlink ? "link" : "file")
+            sizeChars = max(sizeChars, size.count)
+            dateChars = max(dateChars, date.count)
             let icon = node.isDirectory ? RowIcon.folder : (isSymlink ? RowIcon.link : RowIcon.file)
             let twisty = node.isDirectory ? "<span class=\"twisty\">\(RowIcon.chevron)</span>" : ""
+            let sizeCell = settings.showSizes ? "<span class=\"size\">\(size)</span>" : ""
+            let dateCell = settings.showDates ? "<span class=\"date\">\(date)</span>" : ""
 
             var meta = ""
             if node.isDirectory {
@@ -177,7 +194,7 @@ enum PreviewHTMLBuilder {
 
             return """
             <div class="row \(node.isDirectory ? "dir" : "file")\(locked ? " locked" : "")" style="--depth:\(depth)" data-name="\(name)"\(pathAttr)\(unlockAttr)>
-              \(twisty)<span class="ico \(iconClass)">\(icon)</span><span class="name">\(name)</span>\(meta)\(extractIcon)<span class="size">\(size)</span><span class="date">\(date)</span>
+              \(twisty)<span class="ico \(iconClass)">\(icon)</span><span class="name">\(name)</span>\(meta)\(extractIcon)\(sizeCell)\(dateCell)
             </div>
             """
         }
@@ -451,8 +468,8 @@ enum PreviewHTMLBuilder {
           text-align: right;
         }
 
-        .size { min-width: 78px; }
-        .date { min-width: 118px; }
+        .size { min-width: var(--size-col, 78px); }
+        .date { min-width: var(--date-col, 118px); }
 
         /* Column header of the list view: same gaps, padding and widths as the rows below it, so
            the labels line up with the values. */
@@ -487,8 +504,8 @@ enum PreviewHTMLBuilder {
         .colhead-cell:hover { background: var(--surface-strong); color: var(--text); }
         .colhead-cell.active { color: var(--accent); }
         .colhead-cell.col-name { flex: 1; min-width: 0; justify-content: flex-start; padding-left: 32px; }
-        .colhead-cell.col-size { min-width: 78px; justify-content: flex-end; }
-        .colhead-cell.col-date { min-width: 118px; justify-content: flex-end; }
+        .colhead-cell.col-size { min-width: var(--size-col, 78px); justify-content: flex-end; }
+        .colhead-cell.col-date { min-width: var(--date-col, 118px); justify-content: flex-end; }
         .sort-arrow { font-size: 8px; line-height: 1; }
 
         .toast {
