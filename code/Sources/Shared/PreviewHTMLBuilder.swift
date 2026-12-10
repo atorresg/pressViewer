@@ -105,6 +105,10 @@ enum PreviewHTMLBuilder {
         <svg viewBox="0 0 16 18" aria-hidden="true"><path d="M4.4 1.7h4.4l3.9 3.9v9.2a1.5 1.5 0 0 1-1.5 1.5H4.4a1.5 1.5 0 0 1-1.5-1.5V3.2a1.5 1.5 0 0 1 1.5-1.5z" fill="currentColor" opacity=".18"/><path d="M4.4 1.7h4.4l3.9 3.9v9.2a1.5 1.5 0 0 1-1.5 1.5H4.4a1.5 1.5 0 0 1-1.5-1.5V3.2a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8.8 1.8v3.8h3.8z" fill="currentColor"/><path d="M5.3 9.6h5.4M5.3 12.4h5.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
         """
 
+        static let chevron = """
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.75 7.25 5 3.5 8.25" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        """
+
         static let link = """
         <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M6.9 9.1a2.6 2.6 0 0 0 3.7 0l2.1-2.1a2.6 2.6 0 0 0-3.7-3.7l-1 1"/><path d="M9.1 6.9a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l1-1"/></svg>
         """
@@ -153,6 +157,7 @@ enum PreviewHTMLBuilder {
             let isSymlink = node.entry?.isSymlink == true
             let iconClass = node.isDirectory ? "folder" : (isSymlink ? "link" : "file")
             let icon = node.isDirectory ? RowIcon.folder : (isSymlink ? RowIcon.link : RowIcon.file)
+            let twisty = node.isDirectory ? "<span class=\"twisty\">\(RowIcon.chevron)</span>" : ""
 
             var meta = ""
             if node.isDirectory {
@@ -172,7 +177,7 @@ enum PreviewHTMLBuilder {
 
             return """
             <div class="row \(node.isDirectory ? "dir" : "file")\(locked ? " locked" : "")" style="--depth:\(depth)" data-name="\(name)"\(pathAttr)\(unlockAttr)>
-              <span class="ico \(iconClass)">\(icon)</span><span class="name">\(name)</span>\(meta)\(extractIcon)<span class="size">\(size)</span><span class="date">\(date)</span>
+              \(twisty)<span class="ico \(iconClass)">\(icon)</span><span class="name">\(name)</span>\(meta)\(extractIcon)<span class="size">\(size)</span><span class="date">\(date)</span>
             </div>
             """
         }
@@ -382,15 +387,18 @@ enum PreviewHTMLBuilder {
 
         .row:hover { background: var(--surface-strong); }
 
-        details.dir > summary .row::before {
-          content: "▸";
-          color: var(--muted);
-          font-size: 9px;
-          width: 10px;
+        .twisty {
           flex: none;
+          width: 10px;
+          height: 10px;
+          color: color-mix(in srgb, var(--text) 70%, var(--muted));
+          transition: transform 120ms ease, color 120ms ease;
         }
 
-        details.dir[open] > summary .row::before { content: "▾"; }
+        .twisty svg { display: block; width: 10px; height: 10px; }
+
+        details.dir[open] > summary .twisty { transform: rotate(90deg); }
+        details.dir > summary:hover .twisty { color: var(--text); }
 
         .ico { display: inline-block; flex: none; }
         .ico svg { display: block; }
