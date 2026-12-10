@@ -120,6 +120,7 @@ enum ArchiveThumbnailRenderer {
         let folderColor = NSColor(pvHex: palette.function) ?? accent
         let headerColor = NSColor(pvHex: palette.header) ?? background
         let borderColor = muted.withAlphaComponent(0.18)
+        let fileColor = text.blended(withFraction: 0.58, of: muted) ?? muted
 
         NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius).addClip()
         background.setFill()
@@ -180,7 +181,7 @@ enum ArchiveThumbnailRenderer {
         let sizeFont = NSFont.monospacedSystemFont(ofSize: max(5 * scale, fontSize - scale), weight: .regular)
         let sizeColumnWidth: CGFloat = input.rows.contains(where: { !$0.size.isEmpty }) ? 64 * scale : 0
         let iconWidth = 11 * scale
-        let iconHeight = 9 * scale
+        let iconHeight = 11 * scale
         let indentStep = 12 * scale
 
         var y = contentTop
@@ -196,17 +197,9 @@ enum ArchiveThumbnailRenderer {
             )
 
             if row.isDirectory {
-                folderColor.withAlphaComponent(0.85).setFill()
-                NSBezierPath(roundedRect: iconRect, xRadius: 2 * scale, yRadius: 2 * scale).fill()
+                drawFolderIcon(in: iconRect, color: folderColor)
             } else {
-                muted.setStroke()
-                let path = NSBezierPath(
-                    roundedRect: iconRect.insetBy(dx: scale, dy: 0.5 * scale),
-                    xRadius: 1.5 * scale,
-                    yRadius: 1.5 * scale
-                )
-                path.lineWidth = max(1, scale)
-                path.stroke()
+                drawFileIcon(in: iconRect, color: fileColor, lineWidth: max(1, scale))
             }
 
             let nameX = iconRect.maxX + 5 * scale
@@ -257,6 +250,79 @@ enum ArchiveThumbnailRenderer {
         }
 
         strokeBorder(rect: rect, color: borderColor, radius: cornerRadius)
+    }
+
+    // MARK: - Row icons
+
+    /// The preview draws its row icons as inline SVG (`RowIcon` in `PreviewHTMLBuilder.swift`); the
+    /// thumbnail draws the same glyphs with AppKit, in the coordinates of those SVG view boxes.
+    private static func iconTransform(viewBox: CGSize, in rect: CGRect) -> AffineTransform {
+        let fit = min(rect.width / viewBox.width, rect.height / viewBox.height)
+        var transform = AffineTransform()
+        transform.translate(x: rect.minX + (rect.width - viewBox.width * fit) / 2, y: rect.minY + (rect.height - viewBox.height * fit) / 2)
+        transform.scale(x: fit, y: fit)
+        return transform
+    }
+
+    /// Two-tone folder: the tab and the back at 45%, the front panel at full colour.
+    private static func drawFolderIcon(in rect: CGRect, color: NSColor) {
+        let transform = iconTransform(viewBox: CGSize(width: 16, height: 14), in: rect)
+
+        let back = NSBezierPath()
+        back.append(NSBezierPath(roundedRect: CGRect(x: 1.6, y: 3.26, width: 12.8, height: 9.48), xRadius: 1.5, yRadius: 1.5))
+        back.append(NSBezierPath(roundedRect: CGRect(x: 1.6, y: 1.6, width: 5.9, height: 3.4), xRadius: 1.4, yRadius: 1.4))
+        back.transform(using: transform)
+        color.withAlphaComponent(0.45).setFill()
+        back.fill()
+
+        let front = NSBezierPath(roundedRect: CGRect(x: 1.6, y: 6.1, width: 12.8, height: 6.64), xRadius: 1.5, yRadius: 1.5)
+        front.transform(using: transform)
+        color.setFill()
+        front.fill()
+    }
+
+    /// Document with a folded corner and two text lines.
+    private static func drawFileIcon(in rect: CGRect, color: NSColor, lineWidth: CGFloat) {
+        let transform = iconTransform(viewBox: CGSize(width: 16, height: 18), in: rect)
+
+        let body = NSBezierPath()
+        body.move(to: CGPoint(x: 4.4, y: 1.7))
+        body.line(to: CGPoint(x: 8.8, y: 1.7))
+        body.line(to: CGPoint(x: 12.7, y: 5.6))
+        body.line(to: CGPoint(x: 12.7, y: 14.8))
+        body.curve(to: CGPoint(x: 11.2, y: 16.3), controlPoint1: CGPoint(x: 12.7, y: 15.63), controlPoint2: CGPoint(x: 12.03, y: 16.3))
+        body.line(to: CGPoint(x: 4.4, y: 16.3))
+        body.curve(to: CGPoint(x: 2.9, y: 14.8), controlPoint1: CGPoint(x: 3.57, y: 16.3), controlPoint2: CGPoint(x: 2.9, y: 15.63))
+        body.line(to: CGPoint(x: 2.9, y: 3.2))
+        body.curve(to: CGPoint(x: 4.4, y: 1.7), controlPoint1: CGPoint(x: 2.9, y: 2.37), controlPoint2: CGPoint(x: 3.57, y: 1.7))
+        body.close()
+        body.transform(using: transform)
+        color.withAlphaComponent(0.18).setFill()
+        body.fill()
+        color.setStroke()
+        body.lineWidth = lineWidth
+        body.lineJoinStyle = .round
+        body.stroke()
+
+        let fold = NSBezierPath()
+        fold.move(to: CGPoint(x: 8.8, y: 1.8))
+        fold.line(to: CGPoint(x: 8.8, y: 5.6))
+        fold.line(to: CGPoint(x: 12.6, y: 5.6))
+        fold.close()
+        fold.transform(using: transform)
+        color.setFill()
+        fold.fill()
+
+        let lines = NSBezierPath()
+        lines.move(to: CGPoint(x: 5.3, y: 9.6))
+        lines.line(to: CGPoint(x: 10.7, y: 9.6))
+        lines.move(to: CGPoint(x: 5.3, y: 12.4))
+        lines.line(to: CGPoint(x: 10.7, y: 12.4))
+        lines.transform(using: transform)
+        color.setStroke()
+        lines.lineWidth = lineWidth
+        lines.lineCapStyle = .round
+        lines.stroke()
     }
 
     // MARK: - Helpers
