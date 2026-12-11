@@ -48,6 +48,11 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     private var sort = ArchiveSort.default
     /// True once the current page finished loading; injections wait for it.
     private var pageReady = false
+    /// Identifies the file being rendered, so a listing that finishes after another file was asked
+    /// for does not replace the page of the new one.
+    private var renderToken = UUID()
+    /// When the current page started loading, to log how long WebKit took to show it.
+    private var loadStartedAt = Date()
     /// Scripts that arrived before the page was ready.
     private var queuedScripts: [String] = []
 
@@ -93,6 +98,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         // process, so reusing a controller never adds a process.
         fileURL = url
         currentListing = nil
+        renderToken = UUID()
         // Pick up settings changed since the previous file.
         settings = SharedSettings.Snapshot.capture(refresh: true)
         palette = ThemePalette.palette(for: settings.theme, systemIsDark: SystemAppearance.isDark())
@@ -101,7 +107,12 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         pendingOpenPaths = []
         pendingExtractPath = nil
         passwordDialogDismissed = false
-        render(password: nil, completionHandler: completionHandler)
+
+        // Report the preview as ready right away and show a shell while the archive is read: the
+        // window would otherwise stay blank for the whole listing.
+        load(PreviewHTMLBuilder.buildLoadingShell(url: url, settings: settings, palette: palette))
+        completionHandler(nil)
+        render(password: nil)
     }
 
     // MARK: - Rendering
@@ -122,11 +133,15 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         let settings = self.settings
         let palette = self.palette
         let logger = self.logger
+        let token = renderToken
 
         Task { @MainActor [weak self] in
             // Only the headers are read: entry payloads are never loaded into the page, which keeps
             // the page and this process small on archives full of photos.
             let result = await ArchiveReader.list(url: url, settings: settings, password: password)
+
+            // Another file (or another password) was asked for while this archive was being read.
+            guard self?.renderToken == token else { return }
 
             switch result {
             case .success(let listing):
@@ -222,6 +237,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     private func renderCurrent(notice: String? = nil) {
         guard let listing = currentListing, let url = fileURL else { return }
 
+        let started = Date()
         let rendered = PreviewHTMLBuilder.build(
             listing: listing,
             url: url,
@@ -234,6 +250,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         if listing.unlocked {
             pendingOpenPaths = []
         }
+        logger.info("build: \(rendered.renderedRows) rows, \(rendered.html.count) bytes in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
         load(rendered.html)
     }
 
@@ -302,6 +319,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         logger.info("load: \(html.count) bytes, view \(Int(size.width))x\(Int(size.height))")
         pageReady = false
         queuedScripts.removeAll()
+        loadStartedAt = Date()
         webView.loadHTMLString(html, baseURL: nil)
     }
 
@@ -354,7 +372,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        logger.info("didFinish: \(Int(webView.frame.width))x\(Int(webView.frame.height))")
+        logger.info("didFinish: \(Int(webView.frame.width))x\(Int(webView.frame.height)) in \(Int(Date().timeIntervalSince(self.loadStartedAt) * 1000)) ms")
         pageReady = true
         let queued = queuedScripts
         queuedScripts.removeAll()

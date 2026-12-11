@@ -95,6 +95,40 @@ enum PreviewHTMLBuilder {
         return Result(html: html, renderedRows: renderedRows)
     }
 
+    /// Minimal page loaded while the archive is being read, so the preview window is never empty.
+    /// Reading a large archive takes hundreds of milliseconds; without this the window stays blank
+    /// for all of it.
+    static func buildLoadingShell(
+        url: URL,
+        settings: SharedSettings.Snapshot,
+        palette: ThemePalette
+    ) -> String {
+        """
+        <!doctype html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>\(escape(url.lastPathComponent))</title>
+        <style>
+        \(css(palette: palette, settings: settings))
+        </style>
+        </head>
+        <body>
+        <div class="header">
+          <div class="header-left">
+            <span class="badge">\(escape(ArchiveFormat.badge(for: url, listing: nil)))</span>
+            <span class="meta">\(escape(url.lastPathComponent))</span>
+          </div>
+        </div>
+        <div class="content">
+          <div class="loading"><span class="loading-dot"></span>Reading archive…</div>
+        </div>
+        </body>
+        </html>
+        """
+    }
+
     // MARK: - Pieces
 
     /// Width of a value column in pixels: the widest value in the listing, measured in monospace
@@ -522,7 +556,27 @@ enum PreviewHTMLBuilder {
           z-index: 20;
         }
 
-        @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+        /* Shown while the archive is being read, before the rows exist. */
+        .loading {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 6px 2px;
+          color: var(--muted);
+          font-size: 12px;
+        }
+
+        .loading-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: var(--accent);
+          animation: pv-pulse 1s ease-in-out infinite;
+        }
+
+        @keyframes pv-pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+
+        @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
         """
     }
 
