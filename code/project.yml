@@ -46,6 +46,7 @@ targets:
       - Sources/Shared/SevenZipEngine.swift
       - Sources/Shared/SharedSettings.swift
       - Sources/Shared/ThemePalette.swift
+      - Sources/Shared/ThumbnailJournal.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.alex.pressViewer
@@ -176,6 +177,7 @@ targets:
       - Sources/Shared/SevenZipProtocol.swift
       - Sources/Shared/SharedSettings.swift
       - Sources/Shared/ThemePalette.swift
+      - Sources/Shared/ThumbnailJournal.swift
       - Sources/Shared/ThumbnailRenderer.swift
     settings:
       base:

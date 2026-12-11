@@ -175,6 +175,11 @@ Consequences worth knowing:
   app therefore applies to the next file previewed, not to the next process.
 - `pvctl` reads the preview extension's mirror, so the CLI renders what the preview would render
   (`--sort name|size|date` and `--desc` reproduce a column sort without opening Quick Look).
+- Changing a setting that reaches the thumbnail (theme, header, sizes, rows, limits) regenerates the
+  thumbnails Finder is showing, so the new look is visible right away. Finder only asks for a
+  thumbnail again when the file changes, so the app purges the Quick Look cache and moves the
+  modification date of the archives it rendered last, restoring it a moment later: the files end up
+  exactly as they were.
 
 ## App icon
 

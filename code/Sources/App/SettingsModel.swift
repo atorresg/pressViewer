@@ -34,6 +34,8 @@ final class SettingsModel: ObservableObject {
         settingsFilePath = settings.settingsFileURL?.path
         settingsMirrorWritable = settings.lastWriteSucceeded
         libarchiveVersion = LibArchiveEngine.version()
+        settings.onValuesChanged = { ThumbnailRefresh.schedule() }
+        ThumbnailRefresh.prime()
         refreshStatus()
     }
 

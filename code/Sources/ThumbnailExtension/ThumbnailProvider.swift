@@ -26,6 +26,12 @@ final class ThumbnailProvider: QLThumbnailProvider {
                 let size = request.maximumSize
                 logger.info("Thumbnail \(url.lastPathComponent, privacy: .public): \(listing.fileCount) files via \(listing.engine.rawValue, privacy: .public)")
                 completionHandler(ArchiveThumbnailRenderer.makeReply(size: size, input: input), nil)
+                // Finder keeps this icon until the file changes, so the host app needs to know which
+                // archives are on screen to regenerate them when a setting changes.
+                ThumbnailJournal.record(
+                    path: url.path,
+                    in: SharedSettings.shared.companionFileURL(ThumbnailJournal.fileName)
+                )
 
             case .failure(let error):
                 logger.error("Thumbnail failed for \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")

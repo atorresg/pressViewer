@@ -81,6 +81,9 @@ final class SharedSettings {
     var settingsFileURL: URL? { settingsFileURLs.first }
     /// False when the last write failed.
     private(set) var lastWriteSucceeded = true
+    /// Called by the host app after a value changed and the mirror was written. The settings app
+    /// uses it to regenerate the Finder thumbnails that are on screen.
+    var onValuesChanged: (() -> Void)?
 
     private init() {
         isHostApp = Bundle.main.bundleURL.pathExtension == "app"
@@ -122,42 +125,61 @@ final class SharedSettings {
 
     var theme: String {
         get { values.theme }
-        set { values.theme = newValue; persist() }
+        set { var next = values; next.theme = newValue; update(next) }
     }
 
     var showHeader: Bool {
         get { values.showHeader }
-        set { values.showHeader = newValue; persist() }
+        set { var next = values; next.showHeader = newValue; update(next) }
     }
 
     var showSizes: Bool {
         get { values.showSizes }
-        set { values.showSizes = newValue; persist() }
+        set { var next = values; next.showSizes = newValue; update(next) }
     }
 
     var showDates: Bool {
         get { values.showDates }
-        set { values.showDates = newValue; persist() }
+        set { var next = values; next.showDates = newValue; update(next) }
     }
 
     var maxEntries: Int {
         get { min(max(values.maxEntries, 100), 200_000) }
-        set { values.maxEntries = min(max(newValue, 100), 200_000); persist() }
+        set { var next = values; next.maxEntries = min(max(newValue, 100), 200_000); update(next) }
     }
 
     var sevenZipFallbackEnabled: Bool {
         get { values.sevenZipFallbackEnabled }
-        set { values.sevenZipFallbackEnabled = newValue; persist() }
+        set { var next = values; next.sevenZipFallbackEnabled = newValue; update(next) }
     }
 
     var thumbnailRows: Int {
         get { min(max(values.thumbnailRows, 4), 40) }
-        set { values.thumbnailRows = min(max(newValue, 4), 40); persist() }
+        set { var next = values; next.thumbnailRows = min(max(newValue, 4), 40); update(next) }
     }
 
     var expandFoldersByDefault: Bool {
         get { values.expandFoldersByDefault }
-        set { values.expandFoldersByDefault = newValue; persist() }
+        set { var next = values; next.expandFoldersByDefault = newValue; update(next) }
+    }
+
+    /// Stores a new set of values and mirrors it. Nothing happens when nothing changed, so the
+    /// host app is only told to regenerate the thumbnails on screen when a setting really changed.
+    private func update(_ newValues: SettingsValues) {
+        guard newValues != values else { return }
+        values = newValues
+        persist()
+        onValuesChanged?()
+    }
+
+    /// URL of `fileName` next to the settings mirror: an extension resolves it inside its own
+    /// container, the host app inside the container of the thumbnail extension, which is the one
+    /// that writes the thumbnail journal.
+    func companionFileURL(_ fileName: String) -> URL {
+        let mirror = isHostApp
+            ? Self.containerFileURL(bundleID: Self.thumbnailExtensionBundleID)
+            : Self.ownContainerFileURL()
+        return mirror.deletingLastPathComponent().appendingPathComponent(fileName)
     }
 
     /// Snapshot used by the Quick Look extensions (they read once per request).
