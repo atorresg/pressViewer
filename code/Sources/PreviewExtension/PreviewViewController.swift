@@ -19,9 +19,75 @@ private final class WeakScriptMessageDelegate: NSObject, WKScriptMessageHandler 
     }
 }
 
+/// What a preview leaves behind when it is replaced, so the next one does not start from an empty
+/// window.
+///
+/// Quick Look builds a **new view controller for every file**, so its web view is empty until the
+/// archive has been read, and the pixels of the previous preview vanish for that time (the flash
+/// when moving from one file to another). The controller that is being replaced leaves a snapshot
+/// of its web view — and its HTML as a fallback — and the next one shows it until its own document
+/// paints.
+private enum PreviewHandoff {
+    struct Entry {
+        let size: CGSize
+        var image: NSImage?
+        var html: String?
+    }
+
+    /// Entries by view size: the Quick Look window and the preview pane of Finder have different
+    /// sizes, and each one has to get the pixels of its own predecessor.
+    private static var entries: [String: Entry] = [:]
+    private static var order: [String] = []
+    /// True once any preview of this process showed a document.
+    static var hasPrevious = false
+    /// The preview that last showed a document, while it is still alive. A controller that finds
+    /// another one alive is replacing it (a file switch), not opening the first preview.
+    static weak var lastController: PreviewViewController?
+
+    private static func key(_ size: CGSize) -> String {
+        "\(Int(size.width))x\(Int(size.height))"
+    }
+
+    /// Registers what a preview leaves for the one that replaces it.
+    static func offer(size: CGSize, html: String? = nil, image: NSImage? = nil) {
+        let key = key(size)
+        var entry = entries[key] ?? Entry(size: size, image: nil, html: nil)
+        if let image { entry.image = image }
+        if let html { entry.html = html }
+        entries[key] = entry
+        order.removeAll { $0 == key }
+        order.append(key)
+        if order.count > 3 { entries.removeValue(forKey: order.removeFirst()) }
+    }
+
+    /// The entry of the view that is closest to `size`.
+    static func pick(for size: CGSize) -> Entry? {
+        if let exact = entries[key(size)] { return exact }
+        return entries.values.min { lhs, rhs in
+            abs(lhs.size.width - size.width) + abs(lhs.size.height - size.height)
+                < abs(rhs.size.width - size.width) + abs(rhs.size.height - size.height)
+        }
+    }
+}
+
 /// View-based Quick Look preview: hosts the HTML in a WKWebView so the preview can ask for a
 /// password and re-render without closing the window.
 final class PreviewViewController: NSViewController, QLPreviewingController, WKScriptMessageHandler, WKNavigationDelegate {
+    /// What the page being loaded is for. Only `.content` is the preview of the current file.
+    private enum PageRole: CustomStringConvertible {
+        case shell
+        case handoff
+        case content
+
+        var description: String {
+            switch self {
+            case .shell: return "shell"
+            case .handoff: return "handoff"
+            case .content: return "content"
+            }
+        }
+    }
+
     private let logger = PVLog.logger("Preview")
     /// Re-read on every file: Quick Look keeps this process alive between previews.
     private var settings = SharedSettings.Snapshot.capture()
@@ -55,6 +121,20 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     private var loadStartedAt = Date()
     /// Scripts that arrived before the page was ready.
     private var queuedScripts: [String] = []
+    /// True once a real page (not the loading shell) is on screen. While it is true the previous
+    /// document stays visible until the next one is ready, so moving from one file to another does
+    /// not flash the shell in between.
+    private var hasDocument = false
+    /// Role of the page that is loading or loaded.
+    private var currentRole: PageRole = .shell
+    /// True once the document of the current file painted; a late snapshot must not cover it.
+    private var contentPainted = false
+    /// HTML of the last document, left to the preview that replaces this one.
+    private var lastHTML: String?
+    /// Snapshot of the previous preview, kept on top of the web view until this one paints.
+    private var handoffView: NSImageView?
+    /// True once a page was asked for, so the handoff does not load a second one.
+    private var pageRequested = false
 
     override func loadView() {
         view = makeWebView()
@@ -70,8 +150,19 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
 
         let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 820, height: 660), configuration: configuration)
         webView.navigationDelegate = self
+        webView.wantsLayer = true
         self.webView = webView
+        applyPageBackground()
         return webView
+    }
+
+    /// Paints the web view with the background of the theme. A navigation replaces the document
+    /// before the new one paints, and without this the gap shows white for a frame.
+    private func applyPageBackground() {
+        guard let webView else { return }
+        let color = NSColor(pvHex: palette.background) ?? .windowBackgroundColor
+        webView.underPageBackgroundColor = color
+        webView.layer?.backgroundColor = color.cgColor
     }
 
     /// Quick Look keeps this extension process alive after the window closes, so let go of what
@@ -79,6 +170,15 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     override func viewWillDisappear() {
         super.viewWillDisappear()
         queuedScripts.removeAll()
+        // The next preview opens a window of its own: nothing is on screen to keep, so it starts
+        // with the loading shell again.
+        hasDocument = false
+        // Hand the pixels over to the preview that replaces this one.
+        let size = view.bounds.size
+        PreviewHandoff.offer(size: size, html: lastHTML)
+        webView?.takeSnapshot(with: nil) { image, _ in
+            PreviewHandoff.offer(size: size, image: image)
+        }
     }
 
     deinit {
@@ -99,6 +199,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         fileURL = url
         currentListing = nil
         renderToken = UUID()
+        pageRequested = false
         // Pick up settings changed since the previous file.
         settings = SharedSettings.Snapshot.capture(refresh: true)
         palette = ThemePalette.palette(for: settings.theme, systemIsDark: SystemAppearance.isDark())
@@ -108,9 +209,29 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         pendingExtractPath = nil
         passwordDialogDismissed = false
 
-        // Report the preview as ready right away and show a shell while the archive is read: the
-        // window would otherwise stay blank for the whole listing.
-        load(PreviewHTMLBuilder.buildLoadingShell(url: url, settings: settings, palette: palette))
+        applyPageBackground()
+
+        // Report the preview as ready right away and keep something on screen while the archive is
+        // read: the pixels of the preview being replaced when there are any, the loading shell when
+        // this is the first file of the session.
+        if !hasDocument {
+            let replacing = PreviewHandoff.hasPrevious
+                && PreviewHandoff.lastController != nil
+                && PreviewHandoff.lastController !== self
+            if replacing {
+                // Show the pixels of the preview being replaced right away, and refresh them with
+                // the snapshot that is taken when it actually disappears.
+                let entry = PreviewHandoff.pick(for: view.bounds.size)
+                if let image = entry?.image, fits(image) {
+                    showHandoff(image)
+                } else if let html = entry?.html {
+                    load(html, role: .handoff)
+                }
+                waitForHandoff()
+            } else {
+                load(PreviewHTMLBuilder.buildLoadingShell(url: url, settings: settings, palette: palette), role: .shell)
+            }
+        }
         completionHandler(nil)
         render(password: nil)
     }
@@ -168,7 +289,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
                             settings: settings,
                             palette: palette,
                             message: nil
-                        ))
+                        ), role: .content)
                     case .wrongPassword:
                         // Show the locked listing again with an error, or the prompt when even the
                         // names are hidden (encrypted headers).
@@ -182,13 +303,13 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
                                 settings: settings,
                                 palette: palette,
                                 message: "Wrong password. Try again."
-                            ))
+                            ), role: .content)
                         }
                     default:
-                        self?.load(PreviewErrorPage.build(url: url, error: error, settings: settings, palette: palette))
+                        self?.load(PreviewErrorPage.build(url: url, error: error, settings: settings, palette: palette), role: .content)
                     }
                 } else {
-                    self?.load(PreviewErrorPage.build(url: url, error: error, settings: settings, palette: palette))
+                    self?.load(PreviewErrorPage.build(url: url, error: error, settings: settings, palette: palette), role: .content)
                 }
                 logger.error("Preview failed for \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
@@ -251,7 +372,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
             pendingOpenPaths = []
         }
         logger.info("build: \(rendered.renderedRows) rows, \(rendered.html.count) bytes in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
-        load(rendered.html)
+        load(rendered.html, role: .content)
     }
 
     /// Extracts a single entry next to the archive. The XPC service is not sandboxed, so it can
@@ -314,13 +435,84 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
         return String(array.dropFirst().dropLast())
     }
 
-    private func load(_ html: String) {
+    private func load(_ html: String, role: PageRole) {
         let size = view.frame.size
-        logger.info("load: \(html.count) bytes, view \(Int(size.width))x\(Int(size.height))")
+        logger.info("load: \(html.count) bytes, view \(Int(size.width))x\(Int(size.height)) (\(role.description, privacy: .public))")
+        currentRole = role
+        contentPainted = false
+        pageRequested = true
+        if role != .shell { hasDocument = true }
+        if role == .content {
+            lastHTML = html
+            PreviewHandoff.hasPrevious = true
+            PreviewHandoff.lastController = self
+            PreviewHandoff.offer(size: view.bounds.size, html: html)
+        }
         pageReady = false
         queuedScripts.removeAll()
         loadStartedAt = Date()
         webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    /// True when the snapshot can be shown as it is: it was taken at the size of this view.
+    private func fits(_ image: NSImage) -> Bool {
+        abs(image.size.width - view.bounds.width) <= 2 && abs(image.size.height - view.bounds.height) <= 2
+    }
+
+    /// Shows the snapshot of the preview this one replaces, on top of the web view.
+    private func showHandoff(_ image: NSImage) {
+        guard handoffView == nil else { return }
+        let imageView = NSImageView(frame: view.bounds)
+        imageView.image = image
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.autoresizingMask = [.width, .height]
+        view.addSubview(imageView)
+        handoffView = imageView
+        logger.info("handoff: showing the snapshot of the previous preview \(Int(image.size.width))x\(Int(image.size.height))")
+    }
+
+    private func hideHandoff() {
+        handoffView?.removeFromSuperview()
+        handoffView = nil
+    }
+
+    /// Waits for the pixels of the preview this one replaces. The snapshot is taken when the old
+    /// controller disappears, which happens a few milliseconds after this controller is asked for a
+    /// preview, and `takeSnapshot` answers asynchronously on top of that.
+    private func waitForHandoff(remaining: Int = 12) {
+        guard !contentPainted else { return }
+
+        if let entry = PreviewHandoff.pick(for: view.bounds.size),
+           let image = entry.image, fits(image) {
+            if let handoffView {
+                handoffView.image = image
+            } else {
+                showHandoff(image)
+            }
+            return
+        }
+
+        guard remaining > 0 else {
+            // Nothing to show yet: the page of the previous file reflows at this size, and the
+            // shell is the last resort.
+            if handoffView == nil, !pageRequested {
+                if let html = PreviewHandoff.pick(for: view.bounds.size)?.html {
+                    load(html, role: .handoff)
+                } else {
+                    load(shellHTML, role: .shell)
+                }
+            }
+            return
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+            self?.waitForHandoff(remaining: remaining - 1)
+        }
+    }
+
+    private var shellHTML: String {
+        guard let url = fileURL else { return "" }
+        return PreviewHTMLBuilder.buildLoadingShell(url: url, settings: settings, palette: palette)
     }
 
     // MARK: - WKScriptMessageHandler
@@ -372,7 +564,21 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        logger.info("didFinish: \(Int(webView.frame.width))x\(Int(webView.frame.height)) in \(Int(Date().timeIntervalSince(self.loadStartedAt) * 1000)) ms")
+        logger.info("didFinish: \(Int(webView.frame.width))x\(Int(webView.frame.height)) in \(Int(Date().timeIntervalSince(self.loadStartedAt) * 1000)) ms (\(self.currentRole.description, privacy: .public))")
+        if currentRole == .content {
+            contentPainted = true
+            hideHandoff()
+            // Keep a snapshot of the page for the preview that replaces this one: taking it when
+            // the controller disappears is too late, the new one is already on screen by then.
+            let size = view.bounds.size
+            let html = lastHTML
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let self, self.contentPainted, self.currentRole == .content else { return }
+                self.webView?.takeSnapshot(with: nil) { image, _ in
+                    PreviewHandoff.offer(size: size, html: html, image: image)
+                }
+            }
+        }
         pageReady = true
         let queued = queuedScripts
         queuedScripts.removeAll()
@@ -382,9 +588,11 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKS
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         logger.error("didFail: \(error.localizedDescription, privacy: .public)")
+        hideHandoff()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         logger.error("didFailProvisional: \(error.localizedDescription, privacy: .public)")
+        hideHandoff()
     }
 }

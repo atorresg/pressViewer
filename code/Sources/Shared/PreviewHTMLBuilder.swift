@@ -293,6 +293,9 @@ enum PreviewHTMLBuilder {
         *, *::before, *::after { box-sizing: border-box; }
         [hidden] { display: none !important; }
         html, body { width: 100%; height: 100%; }
+        /* The root element paints the background too: a huge page can be painted before the body
+           is parsed, and the canvas would show white for a frame. */
+        html { background: var(--bg); }
 
         body {
           margin: 0;
