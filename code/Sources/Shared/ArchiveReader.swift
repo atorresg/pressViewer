@@ -11,7 +11,29 @@ enum ArchiveReader {
         allowFallback: Bool = true
     ) async -> Result<ArchiveListing, Error> {
         guard isSupported(url) else { return .failure(ArchiveError.notAnArchive) }
-        return await listArchive(url: url, settings: settings, password: password, allowFallback: allowFallback)
+
+        // Reading the archive is the only slow part of a request, and the same file is asked for
+        // several times, so a listing read before is reused (see `ListingCache`).
+        if password == nil,
+           let cached = ListingCache.lookup(url: url, settings: settings, allowFallback: allowFallback) {
+            logger.info("Listing \(url.lastPathComponent, privacy: .public): cache hit, \(cached.entries.count) entries")
+            return .success(cached)
+        }
+
+        let started = Date()
+        let result = await listArchive(url: url, settings: settings, password: password, allowFallback: allowFallback)
+        let elapsed = Int(Date().timeIntervalSince(started) * 1000)
+
+        switch result {
+        case .success(let listing):
+            logger.info("Listing \(url.lastPathComponent, privacy: .public): \(listing.entries.count) entries via \(listing.engine.rawValue, privacy: .public) in \(elapsed) ms")
+            if password == nil {
+                ListingCache.store(listing, url: url, settings: settings, allowFallback: allowFallback)
+            }
+        case .failure(let error):
+            logger.error("Listing \(url.lastPathComponent, privacy: .public) failed in \(elapsed) ms: \(error.localizedDescription, privacy: .public)")
+        }
+        return result
     }
 
     private static func listArchive(

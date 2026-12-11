@@ -82,6 +82,7 @@ targets:
       - Sources/Shared/ArchiveReader.swift
       - Sources/Shared/ArchiveTree.swift
       - Sources/Shared/LibArchiveEngine.swift
+      - Sources/Shared/ListingCache.swift
       - Sources/Shared/PVLog.swift
       - Sources/Shared/PreviewErrorPage.swift
       - Sources/Shared/PreviewHTMLBuilder.swift
@@ -170,6 +171,7 @@ targets:
       - Sources/Shared/ArchiveReader.swift
       - Sources/Shared/ArchiveTree.swift
       - Sources/Shared/LibArchiveEngine.swift
+      - Sources/Shared/ListingCache.swift
       - Sources/Shared/PVLog.swift
       - Sources/Shared/PreviewErrorPage.swift
       - Sources/Shared/PreviewHTMLBuilder.swift
@@ -280,6 +282,7 @@ targets:
       - Sources/Shared/ArchiveReader.swift
       - Sources/Shared/ArchiveTree.swift
       - Sources/Shared/LibArchiveEngine.swift
+      - Sources/Shared/ListingCache.swift
       - Sources/Shared/PVLog.swift
       - Sources/Shared/PreviewErrorPage.swift
       - Sources/Shared/PreviewHTMLBuilder.swift
