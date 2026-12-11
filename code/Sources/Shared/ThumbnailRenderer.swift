@@ -37,6 +37,31 @@ enum ArchiveThumbnailRenderer {
         let showHeader: Bool
     }
 
+    /// Canvas size, in pixels, below which the rows of the card cannot be read. Finder asks for
+    /// 16×16 thumbnails of every file in a folder, and each of those requests used to pay a full
+    /// listing of the archive (hundreds of milliseconds) to draw something illegible.
+    static let listingFreeCanvasLimit: CGFloat = 128
+
+    /// Card for a thumbnail that is too small to show rows: the format badge and the size of the
+    /// archive on disk, which costs a `stat` instead of reading the archive.
+    static func makePlaceholderInput(
+        url: URL,
+        settings: SharedSettings.Snapshot,
+        palette: ThemePalette
+    ) -> Input {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+
+        return Input(
+            badge: ArchiveFormat.badge(for: url, listing: nil),
+            meta: ArchiveFormatting.bytes(size),
+            rows: [],
+            remainingRows: 0,
+            palette: palette,
+            showHeader: settings.showHeader
+        )
+    }
+
     static func makeInput(
         listing: ArchiveListing,
         url: URL,
@@ -169,6 +194,18 @@ enum ArchiveThumbnailRenderer {
         let contentTop = headerHeight + padding
         let contentHeight = rect.height - contentTop - padding
         guard contentHeight > 4 * scale, !input.rows.isEmpty else {
+            if input.rows.isEmpty, contentHeight > 8 * scale {
+                // No rows (the archive was not listed, or it is empty): a centred folder keeps the
+                // card from looking blank.
+                let side = min(contentHeight * 0.5, rect.width * 0.3)
+                let iconRect = CGRect(
+                    x: (rect.width - side) / 2,
+                    y: contentTop + (contentHeight - side * 0.875) / 2,
+                    width: side,
+                    height: side * 0.875
+                )
+                drawFolderIcon(in: iconRect, color: folderColor)
+            }
             strokeBorder(rect: rect, color: borderColor, radius: cornerRadius)
             return
         }
